@@ -4,7 +4,7 @@
 ; @window: 🛢️ Нефтескважина
 ; @desc: 4 точки · F4 след. · F5–F8 точки · F9 старт · F10 скрыть
 ; @version: 1.0
-; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/version.txt
+; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 SendMode("Event")
 CoordMode("Mouse", "Screen")
