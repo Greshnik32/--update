@@ -10,8 +10,7 @@ CoordMode("Mouse", "Screen")
 ; ============================================================
 ;  НАСТРОЙКИ АВТООБНОВЛЕНИЯ
 ; ============================================================
-global SCRIPT_VERSION   := "1.0.0"
-; Ссылка на текстовый файл с информацией о новой версии (замени на свою)
+global SCRIPT_VERSION   := "1.0"
 global UPDATE_CHECK_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/version.txt"
 
 ; --- Основные переменные ---
@@ -67,15 +66,89 @@ LoadSettingsSilent()
 InitHotkeys()
 BuildGui()
 
-; Проверка обновлений через 3 секунды после запуска (тихо, без окон если нет обновлений)
 SetTimer(() => CheckForUpdates(true), -3000)
-
 OnExit((*) => OnAppExit())
 return
 
 ; ============================================================
-;  МОДУЛЬ АВТООБНОВЛЕНИЯ
+;  МОДУЛЬ АВТООБНОВЛЕНИЯ (С ПРОГРЕСС-БАРОМ)
 ; ============================================================
+
+DownloadWithProgress(url, dest, pBar, pText) {
+    try FileDelete(dest)
+    totalSize := 0
+    
+    try {
+        reqHead := ComObject("WinHttp.WinHttpRequest.5.1")
+        reqHead.Open("GET", url, false)
+        reqHead.SetRequestHeader("Range", "bytes=0-0")
+        reqHead.Send()
+        if (reqHead.Status = 206 || reqHead.Status = 200) {
+            cr := reqHead.GetResponseHeader("Content-Range")
+            if (cr != "") {
+                RegExMatch(cr, "/(\d+)$", &m)
+                totalSize := Integer(m[1])
+            } else {
+                cl := reqHead.GetResponseHeader("Content-Length")
+                if (cl != "")
+                    totalSize := Integer(cl)
+            }
+        }
+    }
+    
+    if (totalSize <= 0) {
+        try {
+            Download(url, dest)
+            if IsObject(pBar) && IsObject(pText) {
+                pBar.Value := 100
+                pText.Value := "Скачивание: 100%"
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+    
+    chunkSize := 1024 * 1024
+    startByte := 0
+    f := FileOpen(dest, "w")
+    
+    while (startByte < totalSize) {
+        endByte := Min(startByte + chunkSize - 1, totalSize - 1)
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.Open("GET", url, false)
+        req.SetRequestHeader("Range", "bytes=" startByte "-" endByte)
+        req.Send()
+        
+        if (req.Status = 206 || req.Status = 200) {
+            body := req.ResponseBody
+            stream := ComObject("ADODB.Stream")
+            stream.Type := 1
+            stream.Open()
+            stream.Write(body)
+            stream.SaveToFile(A_Temp "\temp_chunk.bin", 2)
+            stream.Close()
+            
+            chunkData := FileRead(A_Temp "\temp_chunk.bin", "RAW")
+            f.RawWrite(chunkData)
+            try FileDelete(A_Temp "\temp_chunk.bin")
+        } else {
+            f.Close()
+            return false
+        }
+        
+        startByte := endByte + 1
+        percent := Round((startByte / totalSize) * 100)
+        
+        if IsObject(pBar) && IsObject(pText) {
+            pBar.Value := percent
+            pText.Value := Format("Скачивание: {}%", percent)
+            Sleep(10)
+        }
+    }
+    f.Close()
+    return true
+}
 
 CheckForUpdates(silent := false) {
     global SCRIPT_VERSION, UPDATE_CHECK_URL
@@ -89,7 +162,6 @@ CheckForUpdates(silent := false) {
         response := whr.ResponseText
         remoteVer := "", dlUrl := "", changelog := ""
         
-        ; Парсим файл version.txt
         for line in StrSplit(response, "`n", "`r") {
             if RegExMatch(line, "i)^Version=(.+)$", &m)
                 remoteVer := Trim(m[1])
@@ -128,75 +200,87 @@ ShowUpdateGui(newVer, changelog, dlUrl) {
     
     uGui.Add("Text", Format("x-15 y-15 w430 h3 Background{}", CLR_GOLD), "")
     
-    t1 := uGui.Add("Text", Format("x15 y15 w400 Background{} c{}", CLR_BG, CLR_GOLD), "🚀 Доступна новая версия!")
+    t1 := uGui.Add("Text", Format("x15 y15 w400 h35 Background{} c{}", CLR_BG, CLR_GOLD), "🚀 Доступна новая версия!")
     t1.SetFont("s14 Bold")
     
-    uGui.Add("Text", Format("x15 y50 w200 Background{} c{}", CLR_BG, CLR_TEXT), "Текущая версия: " SCRIPT_VERSION)
-    t3 := uGui.Add("Text", Format("x15 y70 w200 Background{} c{}", CLR_BG, CLR_GREEN), "Новая версия: " newVer)
+    uGui.Add("Text", Format("x15 y60 w200 Background{} c{}", CLR_BG, CLR_TEXT), "Текущая версия: " SCRIPT_VERSION)
+    t3 := uGui.Add("Text", Format("x15 y80 w200 Background{} c{}", CLR_BG, CLR_GREEN), "Новая версия: " newVer)
     t3.SetFont("Bold")
     
-    ; Карточка с описанием
-    uGui.Add("Text", Format("x15 y100 w400 h120 Background{}", CLR_CARD), "")
-    uGui.Add("Text", Format("x25 y110 w380 Background{} c{}", CLR_CARD, CLR_GOLD), "Что нового:")
+    uGui.Add("Text", Format("x15 y110 w400 h120 Background{}", CLR_CARD), "")
+    uGui.Add("Text", Format("x25 y120 w380 Background{} c{}", CLR_CARD, CLR_GOLD), "Что нового:")
     
-    ; Заменяем точку с запятой на перенос строки для красоты
     clText := StrReplace(changelog, "; ", "`n• ")
     if (clText != "")
         clText := "• " clText
         
-    clBox := uGui.Add("Edit", Format("x25 y135 w380 h75 Background{} c{} ReadOnly -E0x200", CLR_BG, CLR_TEXT), clText)
+    uGui.Add("Edit", Format("x25 y145 w380 h75 Background{} c{} ReadOnly -E0x200 Multi", CLR_BG, CLR_TEXT), clText)
     
-    btnUpdate := uGui.Add("Text", Format("x15 y240 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "✅ Обновить сейчас")
+    pBar := uGui.Add("Progress", Format("x15 y250 w400 h22 Background{} c{}", CLR_BG, CLR_GOLD), 0)
+    pText := uGui.Add("Text", Format("x15 y275 w400 Center Background{} c{}", CLR_BG, CLR_TEXT), "")
+    pBar.Visible := false
+    pText.Visible := false
+    
+    btnUpdate := uGui.Add("Text", Format("x15 y250 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "✅ Обновить сейчас")
     btnUpdate.SetFont("s10 Bold")
-    btnUpdate.OnEvent("Click", (*) => DownloadUpdate(dlUrl, A_ScriptFullPath))
     
-    btnLater := uGui.Add("Text", Format("x225 y240 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "⏳ Напомнить позже")
+    btnLater := uGui.Add("Text", Format("x225 y250 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "⏳ Напомнить позже")
     btnLater.OnEvent("Click", (*) => uGui.Destroy())
     
+    btnUpdate.OnEvent("Click", (*) => StartUpdate(dlUrl, A_ScriptFullPath, uGui, pBar, pText, btnUpdate, btnLater))
+    
     uGui.OnEvent("Close", (*) => uGui.Destroy())
-    uGui.Show("w430 h295 Center")
+    uGui.Show("w430 h305 Center")
     
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 }
 
-DownloadUpdate(url, targetPath) {
-    SplitPath(targetPath, , &dir, , &name_no_ext)
-    tempFile := A_Temp "\" name_no_ext "_update.tmp"
+StartUpdate(dlUrl, targetPath, uGui, pBar, pText, btnUpdate, btnLater) {
+    btnUpdate.Visible := false
+    btnLater.Visible := false
+    pBar.Visible := true
+    pText.Visible := true
+    pText.Value := "Подключение..."
     
-    try {
-        Download(url, tempFile)
-    } catch as e {
-        MsgBox("Ошибка скачивания: " e.Message, "Ошибка", "Iconx")
-        return
+    SplitPath(targetPath, , , &ext, &name_no_ext)
+    tempFile := A_Temp "\" name_no_ext "_update." ext
+    
+    if DownloadWithProgress(dlUrl, tempFile, pBar, pText) {
+        pText.Value := "Завершение обновления..."
+        batFile := A_Temp "\updater_script.bat"
+        pid := DllCall("GetCurrentProcessId")
+        
+        ; АБСОЛЮТНО ЧИСТАЯ СБОРКА BAT-ФАЙЛА
+        batContent := "@echo off`r`n"
+        batContent .= ":wait`r`n"
+        batContent .= Format('tasklist /FI "PID eq {1}" 2>NUL | find /I "{1}" >NUL', pid) "`r`n"
+        batContent .= "if not errorlevel 1 (`r`n"
+        batContent .= "    timeout /t 1 /nobreak >nul`r`n"
+        batContent .= "    goto wait`r`n"
+        batContent .= ")`r`n"
+        batContent .= Format('del "{1}"', targetPath) "`r`n"
+        batContent .= Format('move "{1}" "{2}"', tempFile, targetPath) "`r`n"
+        
+        if A_IsCompiled
+            batContent .= Format('start "" "{1}"', targetPath) "`r`n"
+        else
+            batContent .= Format('start "" "{1}" "{2}"', A_AhkPath, targetPath) "`r`n"
+            
+        batContent .= "del `"%~f0`"`r`n"
+        
+        try FileDelete(batFile)
+        FileAppend(batContent, batFile, "CP866")
+        Run('"' batFile '"', , "Hide")
+        ExitApp()
+    } else {
+        MsgBox("Ошибка скачивания. Проверьте соединение.", "Ошибка", "Iconx")
+        btnUpdate.Visible := true
+        btnLater.Visible := true
+        pBar.Visible := false
+        pText.Visible := false
     }
-    
-    batFile := A_Temp "\updater_script.bat"
-    pid := DllCall("GetCurrentProcessId")
-    
-    ; Создаем bat-файл, который подождет закрытия программы, заменит файл и запустит его снова
-    batContent := "
-    (
-    @echo off
-    chcp 65001 >nul
-    :wait
-    tasklist /FI "PID eq " . $pid . "" 2>NUL | find /I "" . $pid . "" >NUL
-    if not errorlevel 1 (
-        timeout /t 1 /nobreak >nul
-        goto wait
-    )
-    del "$targetPath$"
-    move "$tempFile$" "$targetPath$"
-    start "" "$targetPath$"
-    del "%~f0"
-    )"
-    
-    FileDelete(batFile)
-    FileAppend(batContent, batFile, "UTF-8")
-    Run('"' batFile '"', , "Hide")
-    ExitApp()
 }
-
 
 ; ============================================================
 ;  Завершение — авто-сохранение
@@ -213,7 +297,6 @@ OnAppExit(*) {
         SaveSettingsSilent()
     }
 }
-
 
 ; ============================================================
 ;  Утилиты
@@ -327,7 +410,6 @@ ResetTotalBarrels(*) {
         SetStatus("Общий счетчик сброшен", CLR_RED)
     }
 }
-
 
 ; ============================================================
 ;  Горячие клавиши
@@ -463,7 +545,6 @@ ExitAppHandler(*) {
     ExitApp()
 }
 
-
 ; ============================================================
 ;  Главное окно
 ; ============================================================
@@ -484,7 +565,6 @@ BuildGui() {
     title := MyGui.Add("Text", Format("x15 y10 w250 h30 Background{}", CLR_BG), "🛢️ Нефтескважина")
     title.SetFont(Format("s16 Bold c{}", CLR_GOLD), "Segoe UI")
     
-    ; Кнопка проверки обновлений
     updateBtn := MyGui.Add("Text", Format("x320 y15 w100 h24 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_GOLD), "🔄 Обновления")
     updateBtn.OnEvent("Click", (*) => CheckForUpdates(false))
     
@@ -608,7 +688,6 @@ BuildGui() {
     UpdateStatsUI()
 }
 
-
 ; ============================================================
 ;  Окно настройки горячих клавиш
 ; ============================================================
@@ -679,7 +758,6 @@ CloseHotkeyConfig(*) {
     HKConfigGui   := ""
     HKConfigTexts := Map()
 }
-
 
 ; ============================================================
 ;  Захват новой клавиши
@@ -765,7 +843,6 @@ StartHotkeyCapture(action, *) {
     }
 }
 
-
 ; ============================================================
 ;  Захват точки по кнопке (с обратным отсчётом)
 ; ============================================================
@@ -785,7 +862,6 @@ CaptureWithCountdown(index, *) {
     MyGui.Show("NoActivate")
     SetStatus(Format("Точка {} = {}, {}", index, mx, my), CLR_GOLD)
 }
-
 
 ; ============================================================
 ;  Старт / Стоп
@@ -838,7 +914,6 @@ ToggleRun(*) {
     DoClick()
 }
 
-
 ; ============================================================
 ;  Клик по текущей точке
 ; ============================================================
@@ -876,7 +951,6 @@ DoClick() {
 
     SetTimer(DoClick, -Max(delay, 1))
 }
-
 
 ; ============================================================
 ;  Сохранение / загрузка точек
