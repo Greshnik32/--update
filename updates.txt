@@ -1,0 +1,9 @@
+[Launcher]
+Version=1.0
+Url=https://github.com/.../Launcher.exe
+Changelog=Исправлен баг...
+
+[Нефтескважина]
+Version=1.0
+Url=https://github.com/.../Нефтескважина.exe
+Changelog=Добавлен автоапдейтер...
