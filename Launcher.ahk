@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 SetTitleMatchMode(2)
 
@@ -55,19 +55,94 @@ FetchUpdate(url) {
     return ""
 }
 
+; Скачивание файла без встроенной Download() — работает и в v2.0
+DownloadFile(url, destPath) {
+    whr := ComObject("WinHttp.WinHttpRequest.5.1")
+    whr.Open("GET", url, false)
+    whr.Send()
+
+    if (whr.Status != 200)
+        throw Error("HTTP " whr.Status)
+
+    body := whr.ResponseBody       ; Возвращает ComObjArray (SafeArray)
+    if !IsObject(body)
+        throw Error("Пустой ответ")
+
+    ; Получаем указатель на данные и длину массива
+    pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
+    length := body.MaxIndex() + 1
+
+    if (length = 0)
+        throw Error("Пустой ответ")
+
+    ; Создаем буфер нужного размера и копируем в него данные
+    buf := Buffer(length)
+    DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
+
+    ; Записываем буфер в файл в бинарном режиме
+    f := FileOpen(destPath, "w", "CP0")
+    f.RawWrite(buf, length)
+    f.Close()
+}
+
+; Разбирает INI-подобный файл в Map секций: {Name: {version, url, log}}
+; Поддерживает и старый плоский формат (всё уходит в "Default").
 ParseUpdateFile(text) {
-    r := {version: "", url: "", log: ""}
+    sections := Map()
     if (text = "")
-        return r
+        return sections
+
+    current := ""
+    hasSections := false
+
     for line in StrSplit(text, "`n", "`r") {
+        line := Trim(line)
+        if (line = "" || SubStr(line, 1, 1) = ";")
+            continue
+
+        if RegExMatch(line, "^\[(.+)\]$", &m) {
+            current := Trim(m[1])
+            sections[current] := {version: "", url: "", log: ""}
+            hasSections := true
+            continue
+        }
+
+        if !hasSections {
+            if !sections.Has("Default")
+                sections["Default"] := {version: "", url: "", log: ""}
+            current := "Default"
+        }
+
+        if (current = "")
+            continue
+
         if RegExMatch(line, "i)^Version=(.+)$", &m)
-            r.version := Trim(m[1])
+            sections[current].version := Trim(m[1])
         else if RegExMatch(line, "i)^Url=(.+)$", &m)
-            r.url := Trim(m[1])
+            sections[current].url := Trim(m[1])
         else if RegExMatch(line, "i)^Changelog=(.+)$", &m)
-            r.log := Trim(m[1])
+            sections[current].log := Trim(m[1])
     }
-    return r
+
+    return sections
+}
+
+; Ищет секцию по списку ключей (точное + регистронезависимое совпадение),
+; fallback на "Default", иначе "".
+FindSection(sections, keys*) {
+    for k in keys {
+        if (k = "")
+            continue
+        if sections.Has(k)
+            return sections[k]
+        for secName, data in sections {
+            if (StrLower(secName) = StrLower(k))
+                return data
+        }
+    }
+    if sections.Has("Default")
+        return sections["Default"]
+    return ""
 }
 
 ; ============================================================
@@ -79,26 +154,46 @@ CheckAllUpdates(silent := false) {
 
     updates := []
     launcherUpd := false
+    dbg := []
 
     ; 1. Лаунчер
-    r := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
-    if (r.version != "" && r.url != "" && r.version != LAUNCHER_VERSION)
-        launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION, new: r.version, url: r.url, log: r.log}
+    lSections := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
+    lSect := FindSection(lSections, "Launcher", "Лаунчер", "NOVA RP Лаунчер")
+    if IsObject(lSect) {
+        dbg.Push(Format("Лаунчер: текущая v{}, найдена v{}", LAUNCHER_VERSION, lSect.version))
+        if (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION)
+            launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION, new: lSect.version, url: lSect.url, log: lSect.log}
+    } else {
+        dbg.Push("Лаунчер: секция не найдена в updates.txt")
+    }
 
     ; 2. Работы
     for entry in g_WorkCtrls {
         work := entry.work
-        if (work.HasProp("update_url") && work.update_url != "" && work.HasProp("version") && work.version != "") {
-            r := ParseUpdateFile(FetchUpdate(work.update_url))
-            if (r.version != "" && r.url != "" && r.version != work.version)
-                updates.Push({type: "work", name: work.name, old: work.version, new: r.version, url: r.url, log: r.log, path: work.path, icon: work.icon})
+        if !(work.HasProp("update_url") && work.update_url != "" && work.HasProp("version") && work.version != "")
+            continue
+
+        wSections := ParseUpdateFile(FetchUpdate(work.update_url))
+        SplitPath(work.path, , , , &basename)
+        wSect := FindSection(wSections, basename, work.name)
+
+        if IsObject(wSect) {
+            dbg.Push(Format("{}: текущая v{}, найдена v{}", work.name, work.version, wSect.version))
+            if (wSect.version != "" && wSect.url != "" && wSect.version != work.version)
+                updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version, url: wSect.url, log: wSect.log, path: work.path, icon: work.icon})
+        } else {
+            dbg.Push(work.name ": секция не найдена (искали '" basename "')")
         }
     }
 
-    if (launcherUpd || updates.Length > 0)
+    if (launcherUpd || updates.Length > 0) {
         ShowUpdatesCenter(launcherUpd, updates)
-    else if (!silent)
-        MsgBox("Все работы и лаунчер обновлены до последней версии!", "Обновлений нет", "Iconi")
+    } else if (!silent) {
+        msg := "Обновлений нет.`n`nДиагностика:`n"
+        for i, v in dbg
+            msg .= v "`n"
+        MsgBox(msg, "Проверка обновлений", "Iconi")
+    }
 }
 
 ShowUpdatesCenter(launcherUpd, updates) {
@@ -157,7 +252,7 @@ ShowUpdatesCenter(launcherUpd, updates) {
 DownloadWork(u) {
     SplitPath(u.path, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
-    Download(u.url, tempFile)
+    DownloadFile(u.url, tempFile)
     try FileDelete(u.path)
     FileMove(tempFile, u.path)
 }
@@ -197,7 +292,7 @@ UpdateLauncher(dlUrl, targetPath, uGui, *) {
     pGui.Show("w330 h80 Center")
 
     try {
-        Download(dlUrl, tempFile)
+        DownloadFile(dlUrl, tempFile)
         pBar.Value := 100
     } catch as e {
         MsgBox("Ошибка: " e.Message)
@@ -271,7 +366,7 @@ BuildLauncher() {
     subTxt := MyGui.Add("Text", "x83 y48 w400 h16 Background" CLR_BG, "ПАНЕЛЬ УПРАВЛЕНИЯ РАБОТАМИ")
     subTxt.SetFont("s8 Bold c" CLR_GOLD_DIM, "Segoe UI")
 
-    onlineTxt := MyGui.Add("Text", "x340 y26 w110 h18 Background" CLR_BG, "●  СИСТЕМА ГОТОВА")
+    onlineTxt := MyGui.Add("Text", "x320 y26 w150 h18 Background" CLR_BG, "●  СИСТЕМА ГОТОВА")
     onlineTxt.SetFont("s8 Bold c" CLR_GREEN, "Segoe UI")
 
     updBtn := MyGui.Add("Text", Format("x450 y22 w70 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "🔄 Обн.")
@@ -359,7 +454,12 @@ BuildLauncher() {
     y += 24
 
     MyGui.Add("Text", Format("x0 y{} w620 h3 Background{}", y, CLR_GOLD), "")
-    y += 12
+    y += 10
+
+    ; --- Подпись автора ---
+    authorTxt := MyGui.Add("Text", Format("x0 y{} w620 h16 Center Background{} c{}", y, CLR_BG, CLR_GOLD_DIM), "Автор: GRESHNIK32")
+    authorTxt.SetFont("s9 Bold", "Segoe UI")
+    y += 24
 
     MyGui.OnEvent("Close", (*) => SaveWinPos())
     MyGui.OnEvent("Escape", (*) => MyGui.Hide())
