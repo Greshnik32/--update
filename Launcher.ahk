@@ -3,7 +3,7 @@
 SetTitleMatchMode(2)
 
 global LAUNCHER_VERSION := "1.1"
-global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/version_launcher.txt"
+global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk"
 
 global WorksDir := A_ScriptDir "\works"
 global StateFile := A_ScriptDir "\launcher_state.ini"
