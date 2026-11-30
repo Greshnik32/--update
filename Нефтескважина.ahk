@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 ; @name: 🛢️ Нефтескважина
 ; @window: 🛢️ Нефтескважина
@@ -7,12 +7,20 @@
 SendMode("Event")
 CoordMode("Mouse", "Screen")
 
+; ============================================================
+;  НАСТРОЙКИ АВТООБНОВЛЕНИЯ
+; ============================================================
+global SCRIPT_VERSION   := "1.0.0"
+; Ссылка на текстовый файл с информацией о новой версии (замени на свою)
+global UPDATE_CHECK_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/version.txt"
+
+; --- Основные переменные ---
 global running          := false
 global currentIndex     := 1
 global clickCount       := 0
 global nextCaptureIndex := 1
-global g_BarrelCount    := 0 ; За текущую сессию
-global g_TotalBarrels   := 0 ; За все время
+global g_BarrelCount    := 0
+global g_TotalBarrels   := 0
 
 global HKConfigGui         := ""
 global HKConfigTexts       := Map()
@@ -27,7 +35,6 @@ global CLR_RED      := "E06060"
 global CLR_TEXT     := "E8E8EC"
 global CLR_TEXT_DIM := "7A7A85"
 
-; --- База цен на топливо ---
 global FuelPrices := Map(
     "Бензин",  {min: 50, avg: 126, max: 200},
     "Солярка", {min: 50, avg: 123, max: 200},
@@ -43,24 +50,15 @@ global Points := [
 global XEdits := [], YEdits := [], HoldEdits := [], DelayEdits := []
 
 global DefaultHotkeys := Map(
-    "capture_next", "F4",
-    "capture1", "F5",
-    "capture2", "F6",
-    "capture3", "F7",
-    "capture4", "F8",
-    "toggle",   "F9",
-    "showhide", "F10",
-    "exit",     "F12"
+    "capture_next", "F4", "capture1", "F5", "capture2", "F6",
+    "capture3", "F7", "capture4", "F8", "toggle", "F9",
+    "showhide", "F10", "exit", "F12"
 )
 global ActionLabels := Map(
-    "capture_next", "Следующая точка",
-    "capture1", "Захват точки 1",
-    "capture2", "Захват точки 2",
-    "capture3", "Захват точки 3",
-    "capture4", "Захват точки 4",
-    "toggle",   "Старт / Стоп",
-    "showhide", "Показать / Скрыть",
-    "exit",     "Выход"
+    "capture_next", "Следующая точка", "capture1", "Захват точки 1",
+    "capture2", "Захват точки 2", "capture3", "Захват точки 3",
+    "capture4", "Захват точки 4", "toggle", "Старт / Стоп",
+    "showhide", "Показать / Скрыть", "exit", "Выход"
 )
 global Hotkeys        := Map()
 global HotkeyHandlers := Map()
@@ -68,8 +66,136 @@ global HotkeyHandlers := Map()
 LoadSettingsSilent()
 InitHotkeys()
 BuildGui()
+
+; Проверка обновлений через 3 секунды после запуска (тихо, без окон если нет обновлений)
+SetTimer(() => CheckForUpdates(true), -3000)
+
 OnExit((*) => OnAppExit())
 return
+
+; ============================================================
+;  МОДУЛЬ АВТООБНОВЛЕНИЯ
+; ============================================================
+
+CheckForUpdates(silent := false) {
+    global SCRIPT_VERSION, UPDATE_CHECK_URL
+    try {
+        whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.Open("GET", UPDATE_CHECK_URL, false)
+        whr.Send()
+        if (whr.Status != 200)
+            throw Error("Сервер вернул код " whr.Status)
+        
+        response := whr.ResponseText
+        remoteVer := "", dlUrl := "", changelog := ""
+        
+        ; Парсим файл version.txt
+        for line in StrSplit(response, "`n", "`r") {
+            if RegExMatch(line, "i)^Version=(.+)$", &m)
+                remoteVer := Trim(m[1])
+            else if RegExMatch(line, "i)^Url=(.+)$", &m)
+                dlUrl := Trim(m[1])
+            else if RegExMatch(line, "i)^Changelog=(.+)$", &m)
+                changelog := Trim(m[1])
+        }
+        
+        if (remoteVer = "" || dlUrl = "") {
+            if (!silent)
+                MsgBox("Не удалось прочитать файл обновления (неверный формат).", "Ошибка", "Iconx")
+            return
+        }
+        
+        if (remoteVer != SCRIPT_VERSION) {
+            ShowUpdateGui(remoteVer, changelog, dlUrl)
+        } else {
+            if (!silent)
+                MsgBox("У вас установлена последняя версия (" SCRIPT_VERSION ")!", "Обновлений нет", "Iconi")
+        }
+    } catch as e {
+        if (!silent)
+            MsgBox("Ошибка проверки обновлений.`nПроверьте интернет-соединение.`n`n" e.Message, "Ошибка", "Iconx")
+    }
+}
+
+ShowUpdateGui(newVer, changelog, dlUrl) {
+    global SCRIPT_VERSION, CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN
+    
+    uGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Доступно обновление!")
+    uGui.BackColor := CLR_BG
+    uGui.MarginX := 15
+    uGui.MarginY := 15
+    uGui.SetFont("s10", "Segoe UI")
+    
+    uGui.Add("Text", Format("x-15 y-15 w430 h3 Background{}", CLR_GOLD), "")
+    
+    t1 := uGui.Add("Text", Format("x15 y15 w400 Background{} c{}", CLR_BG, CLR_GOLD), "🚀 Доступна новая версия!")
+    t1.SetFont("s14 Bold")
+    
+    uGui.Add("Text", Format("x15 y50 w200 Background{} c{}", CLR_BG, CLR_TEXT), "Текущая версия: " SCRIPT_VERSION)
+    t3 := uGui.Add("Text", Format("x15 y70 w200 Background{} c{}", CLR_BG, CLR_GREEN), "Новая версия: " newVer)
+    t3.SetFont("Bold")
+    
+    ; Карточка с описанием
+    uGui.Add("Text", Format("x15 y100 w400 h120 Background{}", CLR_CARD), "")
+    uGui.Add("Text", Format("x25 y110 w380 Background{} c{}", CLR_CARD, CLR_GOLD), "Что нового:")
+    
+    ; Заменяем точку с запятой на перенос строки для красоты
+    clText := StrReplace(changelog, "; ", "`n• ")
+    if (clText != "")
+        clText := "• " clText
+        
+    clBox := uGui.Add("Edit", Format("x25 y135 w380 h75 Background{} c{} ReadOnly -E0x200", CLR_BG, CLR_TEXT), clText)
+    
+    btnUpdate := uGui.Add("Text", Format("x15 y240 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "✅ Обновить сейчас")
+    btnUpdate.SetFont("s10 Bold")
+    btnUpdate.OnEvent("Click", (*) => DownloadUpdate(dlUrl, A_ScriptFullPath))
+    
+    btnLater := uGui.Add("Text", Format("x225 y240 w190 h36 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "⏳ Напомнить позже")
+    btnLater.OnEvent("Click", (*) => uGui.Destroy())
+    
+    uGui.OnEvent("Close", (*) => uGui.Destroy())
+    uGui.Show("w430 h295 Center")
+    
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
+}
+
+DownloadUpdate(url, targetPath) {
+    SplitPath(targetPath, , &dir, , &name_no_ext)
+    tempFile := A_Temp "\" name_no_ext "_update.tmp"
+    
+    try {
+        Download(url, tempFile)
+    } catch as e {
+        MsgBox("Ошибка скачивания: " e.Message, "Ошибка", "Iconx")
+        return
+    }
+    
+    batFile := A_Temp "\updater_script.bat"
+    pid := DllCall("GetCurrentProcessId")
+    
+    ; Создаем bat-файл, который подождет закрытия программы, заменит файл и запустит его снова
+    batContent := "
+    (
+    @echo off
+    chcp 65001 >nul
+    :wait
+    tasklist /FI "PID eq " . $pid . "" 2>NUL | find /I "" . $pid . "" >NUL
+    if not errorlevel 1 (
+        timeout /t 1 /nobreak >nul
+        goto wait
+    )
+    del "$targetPath$"
+    move "$tempFile$" "$targetPath$"
+    start "" "$targetPath$"
+    del "%~f0"
+    )"
+    
+    FileDelete(batFile)
+    FileAppend(batContent, batFile, "UTF-8")
+    Run('"' batFile '"', , "Hide")
+    ExitApp()
+}
 
 
 ; ============================================================
@@ -211,14 +337,10 @@ InitHotkeys() {
     global Hotkeys, DefaultHotkeys, HotkeyHandlers
 
     HotkeyHandlers := Map(
-        "capture_next", CaptureNextPoint,
-        "capture1", CaptureHotkey.Bind(1),
-        "capture2", CaptureHotkey.Bind(2),
-        "capture3", CaptureHotkey.Bind(3),
-        "capture4", CaptureHotkey.Bind(4),
-        "toggle",   ToggleRun,
-        "showhide", ToggleShowHide,
-        "exit",     ExitAppHandler
+        "capture_next", CaptureNextPoint, "capture1", CaptureHotkey.Bind(1),
+        "capture2", CaptureHotkey.Bind(2), "capture3", CaptureHotkey.Bind(3),
+        "capture4", CaptureHotkey.Bind(4), "toggle", ToggleRun,
+        "showhide", ToggleShowHide, "exit", ExitAppHandler
     )
 
     for k, v in DefaultHotkeys
@@ -359,8 +481,12 @@ BuildGui() {
 
     MyGui.Add("Text", Format("x-15 y-15 w620 h3 Background{}", CLR_GOLD), "")
 
-    title := MyGui.Add("Text", Format("x15 y10 w300 h30 Background{}", CLR_BG), "🛢️ Нефтескважина")
+    title := MyGui.Add("Text", Format("x15 y10 w250 h30 Background{}", CLR_BG), "🛢️ Нефтескважина")
     title.SetFont(Format("s16 Bold c{}", CLR_GOLD), "Segoe UI")
+    
+    ; Кнопка проверки обновлений
+    updateBtn := MyGui.Add("Text", Format("x320 y15 w100 h24 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_GOLD), "🔄 Обновления")
+    updateBtn.OnEvent("Click", (*) => CheckForUpdates(false))
     
     sub := MyGui.Add("Text", Format("x20 y42 w300 h20 Background{}", CLR_BG), "АВТОМАТИЗАЦИЯ ДЕЙСТВИЙ")
     sub.SetFont(Format("s8 Bold c{}", CLR_TEXT_DIM), "Segoe UI")
@@ -420,10 +546,9 @@ BuildGui() {
     FuelDDL.OnEvent("Change", (*) => UpdateStatsUI())
     BonusCB.OnEvent("Click", (*) => UpdateStatsUI())
 
-    ; --- Статистика (Увеличили высоту карточки) ---
+    ; --- Статистика ---
     MyGui.Add("Text", Format("x15 y340 w550 h110 Background{}", CLR_CARD), "")
     
-    ; Строка 1: Сессия
     MyGui.Add("Text", Format("x30 y355 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Собрано за сессию:")
     StatsText := MyGui.Add("Text", Format("x170 y355 w150 Background{} c{}", CLR_CARD, CLR_GOLD), "0 шт.")
     StatsText.SetFont("s11 Bold")
@@ -431,7 +556,6 @@ BuildGui() {
     resetStatsBtn := MyGui.Add("Text", Format("x330 y352 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
     resetStatsBtn.OnEvent("Click", ResetBarrels)
 
-    ; Строка 2: Всего за время
     MyGui.Add("Text", Format("x30 y385 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Всего за всё время:")
     TotalStatsText := MyGui.Add("Text", Format("x170 y385 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "0 шт.")
     TotalStatsText.SetFont("s11 Bold")
@@ -439,12 +563,11 @@ BuildGui() {
     resetTotalBtn := MyGui.Add("Text", Format("x330 y382 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
     resetTotalBtn.OnEvent("Click", ResetTotalBarrels)
 
-    ; Строка 3: Прибыль
     MyGui.Add("Text", Format("x30 y415 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Примерная прибыль:")
     ProfitText := MyGui.Add("Text", Format("x170 y415 w350 Background{} c{}", CLR_CARD, CLR_GREEN), "$0 - $0 (ср. $0)")
     ProfitText.SetFont("s11 Bold")
 
-    ; --- Кнопки управления (сдвинули вниз на 30 пикселей) ---
+    ; --- Кнопки управления ---
     yBtn := 475
 
     StartBtn := MyGui.Add("Text", Format("x15 y{} w170 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), Format("▶ Старт ({})", Hotkeys["toggle"]))
@@ -742,13 +865,12 @@ DoClick() {
     delay := p.delay
     currentIndex += 1
     
-    ; Проверка на завершение цикла (прошли все 4 точки)
     if (currentIndex > 4) {
         currentIndex := 1
         lvl := Integer(LevelDDL.Text)
         earned := (lvl = 3) ? 2 : 1
         g_BarrelCount += earned
-        g_TotalBarrels += earned ; Увеличиваем общий счетчик
+        g_TotalBarrels += earned
         UpdateStatsUI()
     }
 
@@ -779,7 +901,7 @@ SaveSettingsSilent() {
     content .= Format("Level={}`n", LevelDDL.Text)
     content .= Format("Fuel={}`n", FuelDDL.Text)
     content .= Format("Bonus={}`n", BonusCB.Value ? 1 : 0)
-    content .= Format("TotalBarrels={}`n", g_TotalBarrels) ; Сохраняем общий счетчик
+    content .= Format("TotalBarrels={}`n", g_TotalBarrels)
 
     try {
         f := FileOpen(A_ScriptDir "\autoclicker.ini", "w", "UTF-8")
