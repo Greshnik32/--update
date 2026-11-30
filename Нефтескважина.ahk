@@ -456,9 +456,13 @@ BuildGui() {
 
     MyGui.Add("Text", Format("x-15 y{} w620 h3 Background{}", yHelp1 + 65, CLR_GOLD), "")
 
+    ; --- Подпись автора ---
+    authorTxt := MyGui.Add("Text", Format("x15 y{} w580 h16 Center Background{} c{}", yHelp1 + 73, CLR_BG, CLR_GOLD), "Автор: GRESHNIK32")
+    authorTxt.SetFont("s9 Bold", "Segoe UI")
+
     MyGui.OnEvent("Close", (*) => ExitApp())
 
-    MyGui.Show(Format("w580 h{}", yHelp1 + 80))
+    MyGui.Show(Format("w580 h{}", yHelp1 + 100))
 
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", MyGui.Hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", MyGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
