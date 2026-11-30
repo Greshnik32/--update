@@ -5,5 +5,5 @@ Changelog=Исправлен баг...
 
 [Нефтескважина]
 Version=1.0
-Url=https://github.com/.../Нефтескважина.exe
+Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Нефтескважина.ahk
 Changelog=Добавлен автоапдейтер...
