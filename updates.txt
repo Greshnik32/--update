@@ -1,7 +1,7 @@
 [Launcher]
-Version=1.3
+Version=2.0
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
-Changelog=Заменен устаревший цикл, который работает на 100% систем без ошибок; Удален мертвый код; Убраны дубли
+Changelog=Кастомный фон и рамка, Поиск (Search Bar); Лог-панель; Автостарт; Бэкапы при обновлении; Скрытие в трей при запуске игры; Новая иконка запуска;
 
 [Нефтескважина]
 Version=1.1
