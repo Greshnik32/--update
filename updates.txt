@@ -9,6 +9,6 @@ Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Неф
 Changelog=Исправлен баг; Добавлен прогресс-бар
 
 [Карьер]
-Version=1.0
+Version=1.1
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Карьер.ahk
 Changelog=Исправлен запуск, E старт/стоп, таймер в работе
