@@ -260,9 +260,9 @@ BuildLauncher() {
     MyGui.Add("Text", Format("x0 y{} w620 h1 Background{}", yBottom, CLR_GOLD), "")
 
     folderBtn := MyGui.Add("Text", Format("x25 y{} w140 h32 +0x200 +0x100 Center Background{} c{}", yBottom + 10, CLR_CARD, CLR_GOLD), "📂 Папка")
-    folderBtn.OnEvent("Click", OpenWorksFolder)
+    folderBtn.OnEvent("Click", (*) => OpenWorksFolder())
     logToggle := MyGui.Add("Text", Format("x175 y{} w140 h32 +0x200 +0x100 Center Background{} c{}", yBottom + 10, CLR_CARD, CLR_TEXT), "📜 Логи")
-    logToggle.OnEvent("Click", ToggleLog)
+    logToggle.OnEvent("Click", (*) => ToggleLog())
 
     g_LogEdit := MyGui.Add("Edit", Format("x25 y{} w570 h100 -E0x200 Background{} c{} ReadOnly", yBottom + 50, CLR_BG, CLR_TEXT), "")
     g_LogEdit.SetFont("s9 Consolas")
@@ -550,8 +550,7 @@ SetupTray() {
     A_TrayMenu.Default := "Показать панель"
 }
 
-; ✅ ИСПРАВЛЕНО: добавлен "*" — теперь функция принимает аргументы OnEvent
-OpenWorksFolder(*) {
+OpenWorksFolder() {
     Run(WorksDir)
 }
 
@@ -609,8 +608,7 @@ ScanWorks(dir) {
     return results
 }
 
-; ✅ ИСПРАВЛЕНО: добавлен "*" — теперь функция принимает аргументы OnEvent
-ToggleLog(*) {
+ToggleLog() {
     global g_LogEdit, g_LogVisible
     g_LogVisible := !g_LogVisible
     g_LogEdit.Visible := g_LogVisible
