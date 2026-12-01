@@ -550,7 +550,8 @@ SetupTray() {
     A_TrayMenu.Default := "Показать панель"
 }
 
-OpenWorksFolder() {
+; ✅ ИСПРАВЛЕНО: добавлен "*" — теперь функция принимает аргументы OnEvent
+OpenWorksFolder(*) {
     Run(WorksDir)
 }
 
@@ -608,7 +609,8 @@ ScanWorks(dir) {
     return results
 }
 
-ToggleLog() {
+; ✅ ИСПРАВЛЕНО: добавлен "*" — теперь функция принимает аргументы OnEvent
+ToggleLog(*) {
     global g_LogEdit, g_LogVisible
     g_LogVisible := !g_LogVisible
     g_LogEdit.Visible := g_LogVisible
