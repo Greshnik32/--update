@@ -2,14 +2,14 @@
 Version=2.0
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
 BgUrl=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png
-Changelog=Кастомный фон и рамка, Поиск (Search Bar); Лог-панель; Автостарт; Бэкапы при обновлении; Скрытие в трей при запуске игры; Новая иконка запуска;
-
-[Нефтескважина]
-Version=1.1
-Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Нефтескважина.ahk
-Changelog=Исправлен баг; Автозагрузка сохранённых настроек в поля GUI
+Changelog=Добавлено отображение Changelog в центре обновлений, автозагрузка Common.ahk, исправлены мелкие баги, кастомный фон и рамка, Поиск (Search Bar), Лог-панель, Автостарт, Бэкапы при обновлении, Скрытие в трей при запуске игры, Новая иконка запуска.
 
 [Карьер]
-Version=1.1
-Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Карьер.ahk
-Changelog=Исправлен запуск; E старт/стоп; таймер в работе; добавлена версия игры GTA5_Enhanced
+Version=2.0
+Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/works/Карьер.ahk
+Changelog=Исправлена эмуляция клавиши E/У, добавлена авто-элевация, ускорен старт бота.
+
+[Нефтескважина]
+Version=2.0
+Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/works/Нефтескважина.ahk
+Changelog=Устранён конфликт локальной переменной file (Warning при запуске), улучшена стабильность захвата точек.
