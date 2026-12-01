@@ -1,7 +1,7 @@
 [Launcher]
-Version=1.1
+Version=1.2
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
-Changelog=Добавлен центр обновлений; Улучшен дизайн
+Changelog=Переработаны окна обновлений
 
 [Нефтескважина]
 Version=1.0
