@@ -140,14 +140,15 @@ ShowDialog(text, title := "", isConfirm := false) {
     result := ""
     if (isConfirm) {
         btnYes := g.Add("Text", Format("x110 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Да")
-        btnYes.OnEvent("Click", (*) => { result := "Yes", g.Destroy() })
+        btnYes.OnEvent("Click", (*) => (result := "Yes", g.Destroy()))
+        
         btnNo := g.Add("Text", Format("x240 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "Нет")
-        btnNo.OnEvent("Click", (*) => { result := "No", g.Destroy() })
+        btnNo.OnEvent("Click", (*) => (result := "No", g.Destroy()))
     } else {
         btnOk := g.Add("Text", Format("x175 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "ОК")
-        btnOk.OnEvent("Click", (*) => { result := "OK", g.Destroy() })
+        btnOk.OnEvent("Click", (*) => (result := "OK", g.Destroy()))
     }
-    g.OnEvent("Close", (*) => { result := "", g.Destroy() })
+    g.OnEvent("Close", (*) => (result := "", g.Destroy()))
     g.Show("w450 h175 Center")
     try WinSetAlwaysOnTop(1, "ahk_id " g.Hwnd)
     WinWaitClose("ahk_id " g.Hwnd)
@@ -542,7 +543,7 @@ UpdateRunningDots() {
 SetupTray() {
     A_IconTip := "NOVA RP"
     A_TrayMenu.Delete()
-    A_TrayMenu.Add("Показать панель", (*) => { MyGui.Show(), WinActivate("ahk_id " MyGui.Hwnd) })
+    A_TrayMenu.Add("Показать панель", (*) => (MyGui.Show(), WinActivate("ahk_id " MyGui.Hwnd)))
     A_TrayMenu.Add("Папка works", (*) => Run(WorksDir))
     A_TrayMenu.Add()
     A_TrayMenu.Add("Выход", (*) => ExitApp())
@@ -585,7 +586,7 @@ ShowWorkMenu(work, *) {
     m.Add("📝  Редактировать", (*) => Run('notepad.exe "' work.path '"'))
     m.Add("📂  Папка", (*) => Run('explorer.exe /select,"' work.path '"'))
     m.Add()
-    m.Add("❌  Удалить", (*) => { FileDelete(work.path), RebuildLauncher() })
+    m.Add("❌  Удалить", (*) => (FileDelete(work.path), RebuildLauncher()))
     MouseGetPos(&mx, &my)
     m.Show(mx, my)
 }
