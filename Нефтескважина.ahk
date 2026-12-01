@@ -1,9 +1,10 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-; @name: 🛢️ Нефтескважина
+; @icon: 🛢
+; @name:Нефтескважина
 ; @window: 🛢️ Нефтескважина
 ; @desc: 4 точки · F4 след. · F5–F8 точки · F9 старт · F10 скрыть
-; @version: 1.0
+; @version: 1.1
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 SendMode("Event")
@@ -57,9 +58,21 @@ global ActionLabels := Map(
 global Hotkeys        := Map()
 global HotkeyHandlers := Map()
 
-LoadSettingsSilent()
 InitHotkeys()
 BuildGui()
+
+; Автозагрузка сохранённых настроек в поля GUI (после BuildGui)
+if LoadSettingsSilent() {
+    Loop 4 {
+        XEdits[A_Index].Value     := Points[A_Index].x
+        YEdits[A_Index].Value     := Points[A_Index].y
+        HoldEdits[A_Index].Value  := FmtSec(Points[A_Index].hold)
+        DelayEdits[A_Index].Value := FmtSec(Points[A_Index].delay)
+    }
+    UpdateStatsUI()
+    SetStatus("Настройки загружены из oil.ini", CLR_GREEN)
+}
+
 OnExit((*) => OnAppExit())
 return
 
@@ -742,7 +755,7 @@ DoClick() {
 SaveSettings(*) {
     ReadGuiValues()
     if SaveSettingsSilent()
-        SetStatus("Успешно сохранено в autoclicker.ini", CLR_GREEN)
+        SetStatus("Успешно сохранено в oil.ini", CLR_GREEN)
     else
         SetStatus("Ошибка сохранения файла", CLR_RED)
 }
@@ -761,7 +774,7 @@ SaveSettingsSilent() {
     content .= Format("TotalBarrels={}`n", g_TotalBarrels)
 
     try {
-        f := FileOpen(A_ScriptDir "\autoclicker.ini", "w", "UTF-8")
+        f := FileOpen(A_ScriptDir "\oil.ini", "w", "UTF-8")
         f.Write(content)
         f.Close()
         return true
@@ -773,7 +786,7 @@ SaveSettingsSilent() {
 LoadSettings(*) {
     global XEdits, YEdits, HoldEdits, DelayEdits, Points
     if (!LoadSettingsSilent()) {
-        SetStatus("Файл autoclicker.ini не найден.", CLR_RED)
+        SetStatus("Файл oil.ini не найден.", CLR_RED)
         return
     }
     Loop 4 {
@@ -789,7 +802,7 @@ LoadSettings(*) {
 LoadSettingsSilent() {
     global Points, LevelDDL, FuelDDL, BonusCB, g_TotalBarrels
     try {
-        file := A_ScriptDir "\autoclicker.ini"
+        file := A_ScriptDir "\oil.ini"
         if (!FileExist(file))
             return false
         content := FileRead(file, "UTF-8")
