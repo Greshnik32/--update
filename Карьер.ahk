@@ -6,7 +6,7 @@
 ; @name: Карьер
 ; @window: ⛏️ Карьер
 ; @desc: E старт/стоп · бот жмёт E/У · F10 скрыть · F2 выход
-; @version: 1.0
+; @version: 1.1
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
@@ -79,7 +79,7 @@ ReleaseE() {
 ;  Активация окна игры
 ; ============================================================
 TryActivateGame() {
-    for exe in ["ahk_exe GTA5.exe", "ahk_exe ragemp_v.exe", "ahk_exe RAGE Multiplayer.exe", "ahk_exe RAGEMP.exe", "ahk_exe FiveM.exe"] {
+    for exe in ["ahk_exe GTA5.exe", "ahk_exe ragemp_v.exe", "ahk_exe RAGE Multiplayer.exe", "ahk_exe RAGEMP.exe", "ahk_exe GTA5_Enhanced.exe", "ahk_exe FiveM.exe"] {
         if WinExist(exe) {
             try {
                 WinActivate(exe)
@@ -88,7 +88,7 @@ TryActivateGame() {
             }
         }
     }
-    for title in ["Grand Theft Auto V", "RAGE Multiplayer", "FiveM"] {
+    for title in ["Grand Theft Auto V", "Grand Theft Auto V Enhanced", "RAGE Multiplayer", "FiveM"] {
         if WinExist(title) {
             try {
                 WinActivate(title)
