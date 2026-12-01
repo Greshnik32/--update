@@ -1,13 +1,17 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+#Warn All
+#Include lib\Common.ahk
+
 ; @icon: 🛢
 ; @name:Нефтескважина
 ; @window: 🛢️ Нефтескважина
 ; @desc: 4 точки · F4 след. · F5–F8 точки · F9 старт · F10 скрыть
-; @version: 1.1
+; @version: 2.0
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 SendMode("Event")
+SetKeyDelay(30, 30)
 CoordMode("Mouse", "Screen")
 
 global running          := false
@@ -61,7 +65,6 @@ global HotkeyHandlers := Map()
 InitHotkeys()
 BuildGui()
 
-; Автозагрузка сохранённых настроек в поля GUI (после BuildGui)
 if LoadSettingsSilent() {
     Loop 4 {
         XEdits[A_Index].Value     := Points[A_Index].x
@@ -77,9 +80,8 @@ OnExit((*) => OnAppExit())
 return
 
 ; ============================================================
-;  Завершение — авто-сохранение
+;  Завершение
 ; ============================================================
-
 OnAppExit(*) {
     global running
     if (running) {
@@ -93,9 +95,18 @@ OnAppExit(*) {
 }
 
 ; ============================================================
+;  Прерываемый сон (важно для чистого выхода)
+; ============================================================
+SleepChunks(ms) {
+    global running
+    end := A_TickCount + ms
+    while (running && A_TickCount < end)
+        Sleep(Min(end - A_TickCount, 50))
+}
+
+; ============================================================
 ;  Утилиты
 ; ============================================================
-
 SafeInt(val, def := 0) {
     if (val = "")
         return def
@@ -158,10 +169,6 @@ ReadGuiValues() {
     }
 }
 
-DarkMode(cmd) {
-    try DllCall("uxtheme\SetWindowTheme", "Ptr", cmd.Hwnd, "Str", "DarkMode_Explorer", "Ptr", 0)
-}
-
 UpdateStatsUI() {
     global g_BarrelCount, g_TotalBarrels, StatsText, TotalStatsText, ProfitText, LevelDDL, FuelDDL, BonusCB, FuelPrices
     if !IsObject(StatsText)
@@ -208,7 +215,6 @@ ResetTotalBarrels(*) {
 ; ============================================================
 ;  Горячие клавиши
 ; ============================================================
-
 InitHotkeys() {
     global Hotkeys, DefaultHotkeys, HotkeyHandlers
 
@@ -280,11 +286,11 @@ SaveHotkeysToFile() {
 
 LoadHotkeysFromFile() {
     global Hotkeys
-    file := A_ScriptDir "\hotkeys.ini"
-    if !FileExist(file)
+    hkFile := A_ScriptDir "\hotkeys.ini"
+    if !FileExist(hkFile)
         return
     try {
-        for line in StrSplit(FileRead(file, "UTF-8"), "`n", "`r") {
+        for line in StrSplit(FileRead(hkFile, "UTF-8"), "`n", "`r") {
             if RegExMatch(line, "^Hotkey_(\w+)=(.+?)\s*$", &m) {
                 if Hotkeys.Has(m[1])
                     Hotkeys[m[1]] := m[2]
@@ -342,7 +348,6 @@ ExitAppHandler(*) {
 ; ============================================================
 ;  Главное окно
 ; ============================================================
-
 BuildGui() {
     global XEdits, YEdits, HoldEdits, DelayEdits, StatusText, MyGui, StartBtn, Points, Hotkeys
     global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN, CLR_RED
@@ -362,7 +367,6 @@ BuildGui() {
     sub := MyGui.Add("Text", Format("x20 y42 w300 h20 Background{}", CLR_BG), "АВТОМАТИЗАЦИЯ ДЕЙСТВИЙ")
     sub.SetFont(Format("s8 Bold c{}", CLR_TEXT_DIM), "Segoe UI")
 
-    ; --- Таблица точек ---
     MyGui.Add("Text", Format("x15 y75 w550 h180 Background{}", CLR_CARD), "")
 
     MyGui.Add("Text", Format("x25  y85 w40  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "№")
@@ -398,7 +402,6 @@ BuildGui() {
         capBtn.OnEvent("Click", CaptureWithCountdown.Bind(i))
     }
 
-    ; --- Настройки добычи ---
     MyGui.Add("Text", Format("x15 y265 w550 h65 Background{}", CLR_CARD), "")
 
     MyGui.Add("Text", Format("x30 y275 w60 Background{} c{}", CLR_CARD, CLR_TEXT), "Уровень:")
@@ -417,7 +420,6 @@ BuildGui() {
     FuelDDL.OnEvent("Change", (*) => UpdateStatsUI())
     BonusCB.OnEvent("Click", (*) => UpdateStatsUI())
 
-    ; --- Статистика ---
     MyGui.Add("Text", Format("x15 y340 w550 h110 Background{}", CLR_CARD), "")
 
     MyGui.Add("Text", Format("x30 y355 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Собрано за сессию:")
@@ -438,7 +440,6 @@ BuildGui() {
     ProfitText := MyGui.Add("Text", Format("x170 y415 w350 Background{} c{}", CLR_CARD, CLR_GREEN), "$0 - $0 (ср. $0)")
     ProfitText.SetFont("s11 Bold")
 
-    ; --- Кнопки управления ---
     yBtn := 475
 
     StartBtn := MyGui.Add("Text", Format("x15 y{} w170 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), Format("▶ Старт ({})", Hotkeys["toggle"]))
@@ -454,7 +455,6 @@ BuildGui() {
     hkBtn := MyGui.Add("Text", Format("x445 y{} w120 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), "⌨ Клавиши")
     hkBtn.OnEvent("Click", ShowHotkeyConfig)
 
-    ; --- Статус и подсказки ---
     yStatus := yBtn + 55
     StatusText := MyGui.Add("Text", Format("x20 y{} w540", yStatus), "Готов. Захватите точки и нажмите Старт.")
     StatusText.SetFont(Format("s9 c{}", CLR_TEXT_DIM), "Segoe UI")
@@ -469,7 +469,6 @@ BuildGui() {
 
     MyGui.Add("Text", Format("x-15 y{} w620 h3 Background{}", yHelp1 + 65, CLR_GOLD), "")
 
-    ; --- Подпись автора ---
     authorTxt := MyGui.Add("Text", Format("x15 y{} w580 h16 Center Background{} c{}", yHelp1 + 73, CLR_BG, CLR_GOLD), "Автор: GRESHNIK32")
     authorTxt.SetFont("s9 Bold", "Segoe UI")
 
@@ -486,7 +485,6 @@ BuildGui() {
 ; ============================================================
 ;  Окно настройки горячих клавиш
 ; ============================================================
-
 ShowHotkeyConfig(*) {
     global HKConfigGui, Hotkeys, ActionLabels, HKConfigTexts
     global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM
@@ -555,9 +553,8 @@ CloseHotkeyConfig(*) {
 }
 
 ; ============================================================
-;  Захват новой клавиши
+;  Захват клавиши
 ; ============================================================
-
 PollHotkeyMods(*) {
     global g_HotkeyCaptureMods
     m := ""
@@ -639,9 +636,8 @@ StartHotkeyCapture(action, *) {
 }
 
 ; ============================================================
-;  Захват точки по кнопке (с обратным отсчётом)
+;  Захват точки по кнопке
 ; ============================================================
-
 CaptureWithCountdown(index, *) {
     global MyGui
     ReadGuiValues()
@@ -661,7 +657,6 @@ CaptureWithCountdown(index, *) {
 ; ============================================================
 ;  Старт / Стоп
 ; ============================================================
-
 ToggleRun(*) {
     global running, currentIndex, clickCount, StartBtn, Points, MyGui, Hotkeys
     global CLR_CARD, CLR_GREEN, CLR_GOLD, CLR_TEXT_DIM
@@ -672,6 +667,7 @@ ToggleRun(*) {
         StartBtn.Text := Format("▶ Старт ({})", Hotkeys["toggle"])
         StartBtn.Opt(Format("Background{} c{}", CLR_CARD, CLR_GOLD))
         SetStatus(Format("Остановлено. Всего кликов: {}", clickCount), CLR_TEXT_DIM)
+        try SoundBeep(400, 80)
         return
     }
 
@@ -690,6 +686,14 @@ ToggleRun(*) {
         return
     }
 
+    ; Активация игры — единый список exe/окон
+    if !TryActivateGame() {
+        SetStatus("⚠ Игра не найдена — откройте игру и повторите", CLR_RED)
+        try SoundBeep(300, 200)
+        return
+    }
+    Sleep(200)
+
     currentIndex  := 1
     clickCount    := 0
 
@@ -697,23 +701,14 @@ ToggleRun(*) {
     StartBtn.Text := Format("■ Стоп ({})", Hotkeys["toggle"])
     StartBtn.Opt(Format("Background1A3A1A c{}", CLR_GREEN))
     SetStatus("Работает...", CLR_GREEN)
-
-    if WinExist("ahk_exe GTA5.exe") {
-        try {
-            WinActivate("ahk_exe GTA5.exe")
-            WinWaitActive("ahk_exe GTA5.exe", "", 2)
-        } catch as e {
-            ; не критично
-        }
-    }
+    try SoundBeep(800, 100)
 
     DoClick()
 }
 
 ; ============================================================
-;  Клик по текущей точке
+;  Клик по текущей точке (с прерываемым сном)
 ; ============================================================
-
 DoClick() {
     global running, currentIndex, clickCount, Points, CLR_GOLD, LevelDDL, g_BarrelCount, g_TotalBarrels
     if (!running)
@@ -723,8 +718,8 @@ DoClick() {
     MouseMove(p.x, p.y, 0)
     Sleep(20)
     Click("Down")
-    Sleep(p.hold)
-    Click("Up")
+    SleepChunks(p.hold)          ; ✅ прерываемый сон — кнопка мыши НЕ залипнет
+    Click("Up")                   ; ✅ выполнится всегда, даже при выходе
 
     if (!running)
         return
@@ -749,9 +744,8 @@ DoClick() {
 }
 
 ; ============================================================
-;  Сохранение / загрузка точек
+;  Сохранение / загрузка
 ; ============================================================
-
 SaveSettings(*) {
     ReadGuiValues()
     if SaveSettingsSilent()
@@ -802,10 +796,10 @@ LoadSettings(*) {
 LoadSettingsSilent() {
     global Points, LevelDDL, FuelDDL, BonusCB, g_TotalBarrels
     try {
-        file := A_ScriptDir "\oil.ini"
-        if (!FileExist(file))
+        oilFile := A_ScriptDir "\oil.ini"
+        if (!FileExist(oilFile))
             return false
-        content := FileRead(file, "UTF-8")
+        content := FileRead(oilFile, "UTF-8")
         for line in StrSplit(content, "`n", "`r") {
             if RegExMatch(line, "^Point(\d)=x:(-?\d+),y:(-?\d+),hold:(\d+),delay:(\d+)(?:,captured:(\d+))?", &m) {
                 idx := Integer(m[1])
