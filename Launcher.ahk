@@ -2,7 +2,7 @@
 #SingleInstance Force
 SetTitleMatchMode(2)
 
-global LAUNCHER_VERSION := "1.2"
+global LAUNCHER_VERSION := "1.3"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir := A_ScriptDir "\works"
@@ -55,31 +55,35 @@ FetchUpdate(url) {
     return ""
 }
 
-; Скачивание файла без встроенной Download() — работает и в v2.0
+; Синхронное скачивание для небольших файлов (работ)
 DownloadFile(url, destPath) {
-    whr := ComObject("WinHttp.WinHttpRequest.5.1")
-    whr.Open("GET", url, false)
-    whr.Send()
+    try {
+        whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.Open("GET", url, false)
+        whr.Send()
 
-    if (whr.Status != 200)
-        throw Error("HTTP " whr.Status)
+        if (whr.Status != 200)
+            throw Error("HTTP " whr.Status)
 
-    body := whr.ResponseBody       ; Возвращает ComObjArray (SafeArray)
-    if !IsObject(body)
-        throw Error("Пустой ответ")
+        body := whr.ResponseBody
+        if !IsObject(body)
+            throw Error("Пустой ответ")
 
-    pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
-    length := body.MaxIndex() + 1
+        pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
+        length := body.MaxIndex() + 1
 
-    if (length = 0)
-        throw Error("Пустой ответ")
+        if (length = 0)
+            throw Error("Пустой ответ")
 
-    buf := Buffer(length)
-    DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
+        buf := Buffer(length)
+        DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
 
-    f := FileOpen(destPath, "w", "CP0")
-    f.RawWrite(buf, length)
-    f.Close()
+        f := FileOpen(destPath, "w", "CP0")
+        f.RawWrite(buf, length)
+        f.Close()
+    } catch as e {
+        throw Error(e.Message)
+    }
 }
 
 ParseUpdateFile(text) {
@@ -139,25 +143,42 @@ FindSection(sections, keys*) {
 }
 
 ; ============================================================
-;  Диалоговые окна поверх всех окон
+;  Кастомные окна (поверх всех, в стиле лаунчера)
 ; ============================================================
-ShowTopmostMsgBox(text, title := "", options := "") {
-    if (title != "")
-        SetTimer(FindMsgBoxTop.Bind(title), -50)
-    else
-        SetTimer(FindMsgBoxTop, -50)
-    return MsgBox(text, title, options)
-}
+ShowDialog(text, title := "", isConfirm := false) {
+    global CLR_BG, CLR_GOLD, CLR_TEXT, CLR_CARD
+    g := Gui("+AlwaysOnTop -Resize -MaximizeBox", title = "" ? "Сообщение" : title)
+    g.BackColor := CLR_BG
+    g.MarginX := 15
+    g.MarginY := 15
+    g.SetFont("s10", "Segoe UI")
+    g.Add("Text", Format("x-15 y-15 w450 h3 Background{}", CLR_GOLD), "")
+    txt := g.Add("Text", Format("x15 y15 w420 h100 Background{} c{}", CLR_BG, CLR_TEXT), text)
+    txt.SetFont("s10", "Segoe UI")
 
-FindMsgBoxTop(title := "", *) {
-    if (title != "")
-        hwnd := WinWait(title, , 1)
-    else
-        hwnd := WinWait("ahk_class #32770", , 1)
-    if (hwnd) {
-        try WinSetAlwaysOnTop(1, "ahk_id " hwnd)
-        try WinActivate("ahk_id " hwnd)
+    result := ""
+    if (isConfirm) {
+        btnYes := g.Add("Text", Format("x110 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Да")
+        btnYes.SetFont("s10 Bold", "Segoe UI")
+        btnYes.OnEvent("Click", (*) => (result := "Yes", g.Destroy()))
+
+        btnNo := g.Add("Text", Format("x240 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "Нет")
+        btnNo.SetFont("s10", "Segoe UI")
+        btnNo.OnEvent("Click", (*) => (result := "No", g.Destroy()))
+    } else {
+        btnOk := g.Add("Text", Format("x175 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "ОК")
+        btnOk.SetFont("s10 Bold", "Segoe UI")
+        btnOk.OnEvent("Click", (*) => (result := "OK", g.Destroy()))
     }
+
+    g.OnEvent("Close", (*) => (result := "", g.Destroy()))
+    g.OnEvent("Escape", (*) => (result := "", g.Destroy()))
+
+    g.Show("w450 h175 Center")
+    try WinSetAlwaysOnTop(1, "ahk_id " g.Hwnd)
+    try WinActivate("ahk_id " g.Hwnd)
+    WinWaitClose("ahk_id " g.Hwnd)
+    return result
 }
 
 ShowToast(text, isError := false) {
@@ -228,7 +249,7 @@ CheckAllUpdates(silent := false) {
         msg := "Обновлений нет.`n`nДиагностика:`n"
         for i, v in dbg
             msg .= v "`n"
-        ShowTopmostMsgBox(msg, "Проверка обновлений", "Iconi")
+        ShowDialog(msg, "Проверка обновлений")
     }
 }
 
@@ -328,7 +349,7 @@ UpdateAllWorks(updates, uGui, *) {
 }
 
 ; ============================================================
-;  Загрузка лаунчера — async, с прогресс-баром
+;  Загрузка лаунчера — async, с прогресс-баром (ИСПРАВЛЕНО)
 ; ============================================================
 UpdateLauncher(dlUrl, targetPath, uGui, *) {
     global CLR_BG, CLR_GOLD, CLR_TEXT
@@ -337,7 +358,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, *) {
     SplitPath(targetPath, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
 
-    ; --- Окно прогресса ---
     pGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Загрузка лаунчера...")
     pGui.BackColor := CLR_BG
     pGui.MarginX := 15
@@ -353,21 +373,29 @@ UpdateLauncher(dlUrl, targetPath, uGui, *) {
     try WinWaitActive("ahk_id " pGui.Hwnd, "", 1)
     Sleep(150)
 
-    ; --- Асинхронная загрузка с поллингом ReadyState ---
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
-        whr.Open("GET", dlUrl, true)
+        whr.Open("GET", dlUrl, true) ; true = асинхронный запрос
         whr.Send()
 
         startTime := A_TickCount
         timeout   := 60000
         lastPct   := -1
+        isFinished := false
 
-        while (whr.ReadyState != 4) {
+        ; Заменен ReadyState на WaitForResponse для 100% совместимости
+        while (!isFinished) {
             if (A_TickCount - startTime > timeout) {
                 try whr.Abort()
                 throw Error("Таймаут загрузки (60 сек)")
             }
+            
+            try {
+                isFinished := whr.WaitForResponse(0.1)
+            } catch {
+                isFinished := true
+            }
+
             elapsed := (A_TickCount - startTime) / 1000
             pct := elapsed < 12
                 ? Round(elapsed / 12 * 85)
@@ -408,7 +436,7 @@ UpdateLauncher(dlUrl, targetPath, uGui, *) {
         Sleep(500)
     } catch as e {
         try pGui.Destroy()
-        ShowTopmostMsgBox("Ошибка загрузки: " e.Message, "Ошибка", "Iconx")
+        ShowDialog("Ошибка загрузки: " e.Message, "Ошибка")
         return
     }
 
@@ -769,7 +797,7 @@ ShowWorkMenu(work, *) {
 }
 
 DeleteWork(work, *) {
-    if (ShowTopmostMsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon?") = "Yes")
+    if (ShowDialog("Удалить файл «" work.name "»?", "Подтверждение", true) = "Yes")
         try FileDelete(work.path)
     RebuildLauncher()
 }
