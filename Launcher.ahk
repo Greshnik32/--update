@@ -1,5 +1,6 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+#Warn All
 SetTitleMatchMode(2)
 
 ; ============================================================
@@ -20,10 +21,14 @@ global StateFile         := A_ScriptDir "\launcher_state.ini"
 
 if !DirExist(WorksDir)
     DirCreate(WorksDir)
+if !DirExist(WorksDir "\lib")
+    DirCreate(WorksDir "\lib")
 if !DirExist(BackupDir)
     DirCreate(BackupDir)
 if !DirExist(LauncherBackupDir)
     DirCreate(LauncherBackupDir)
+
+EnsureCommonLib()
 
 global MyGui := "", StatusText := "", HeaderStatus := ""
 global g_WorkCtrls       := []
@@ -31,8 +36,9 @@ global g_WatchingWindow  := ""
 global g_PulsePhase      := 0
 global g_LastWorksCount  := 0
 global g_RebuildPending  := false
+global g_UpdateCenterOpen := false
 
-; Палитра (Графит + Мягкое золото)
+; Палитра
 global CLR_BG        := "101216"
 global CLR_CARD      := "1A1D23"
 global CLR_CARD_HOV  := "262A32"
@@ -54,9 +60,20 @@ SetTimer(WatchWorksFolder, 2000)
 SetTimer(() => CheckAllUpdates(true), -4000)
 
 ; ============================================================
+;  Автозагрузка общих библиотек
+; ============================================================
+EnsureCommonLib() {
+    global WorksDir
+    commonPath := WorksDir "\lib\Common.ahk"
+    if !FileExist(commonPath) {
+        url := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Common.ahk"
+        try DownloadFile(url, commonPath)
+    }
+}
+
+; ============================================================
 ;  Сетевые хелперы
 ; ============================================================
-
 FetchUpdate(url) {
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
@@ -65,44 +82,36 @@ FetchUpdate(url) {
         whr.Send()
         if (whr.Status = 200)
             return whr.ResponseText
-    } catch as e {
-        ; сеть недоступна — тихо
+    } catch {
     }
     return ""
 }
 
-; Скачивание файла с явным копированием через RtlMoveMemory
-; (не полагаемся на body.Size — работает во всех версиях AHK v2)
 DownloadFile(url, destPath) {
-    try {
-        whr := ComObject("WinHttp.WinHttpRequest.5.1")
-        whr.SetTimeouts(5000, 5000, 15000, 15000)
-        whr.Open("GET", url, false)
-        whr.Send()
-        if (whr.Status != 200)
-            throw Error("HTTP " whr.Status)
+    whr := ComObject("WinHttp.WinHttpRequest.5.1")
+    whr.SetTimeouts(5000, 5000, 15000, 15000)
+    whr.Open("GET", url, false)
+    whr.Send()
+    if (whr.Status != 200)
+        throw Error("HTTP " whr.Status)
 
-        body := whr.ResponseBody
-        if !IsObject(body)
-            throw Error("Пустой ответ")
+    body := whr.ResponseBody
+    if !IsObject(body)
+        throw Error("Пустой ответ")
 
-        pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
-        length := body.MaxIndex() + 1
-        if (length = 0)
-            throw Error("Пустой ответ")
+    pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
+    length := body.MaxIndex() + 1
+    if (length = 0)
+        throw Error("Пустой ответ")
 
-        buf := Buffer(length)
-        DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
+    buf := Buffer(length)
+    DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
 
-        f := FileOpen(destPath, "w", "CP0")
-        f.RawWrite(buf, length)
-        f.Close()
-    } catch Error as e {
-        throw Error(e.Message)
-    }
+    f := FileOpen(destPath, "w", "CP0")
+    f.RawWrite(buf, length)
+    f.Close()
 }
 
-; Разбор INI-подобного файла updates.txt
 ParseUpdateFile(text) {
     sections := Map()
     if (text = "")
@@ -145,7 +154,7 @@ ParseUpdateFile(text) {
     return sections
 }
 
-FindSection(sections, keys*) {
+FindSection(sections, allowDefault, keys*) {
     for k in keys {
         if (k = "")
             continue
@@ -156,25 +165,26 @@ FindSection(sections, keys*) {
                 return data
         }
     }
-    if sections.Has("Default")
+    if (allowDefault && sections.Has("Default"))
         return sections["Default"]
     return ""
 }
 
 ; ============================================================
-;  Центральная проверка обновлений
+;  Проверка обновлений
 ; ============================================================
-
 CheckAllUpdates(silent := false) {
-    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls
+    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen
+
+    if g_UpdateCenterOpen
+        return
 
     updates := []
     launcherUpd := false
     dbg := []
 
-    ; --- 1. Лаунчер ---
     lSections := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
-    lSect := FindSection(lSections, "Launcher", "Лаунчер", "NOVA RP Лаунчер")
+    lSect := FindSection(lSections, true, "Launcher", "Лаунчер", "NOVA RP Лаунчер")
     if IsObject(lSect) {
         dbg.Push(Format("Лаунчер: текущая v{}, найдена v{}", LAUNCHER_VERSION, lSect.version))
         if (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION)
@@ -184,7 +194,6 @@ CheckAllUpdates(silent := false) {
         dbg.Push("Лаунчер: секция не найдена в updates.txt")
     }
 
-    ; --- 2. Работы ---
     for entry in g_WorkCtrls {
         work := entry.work
         if !(work.HasProp("update_url") && work.update_url != "" && work.HasProp("version") && work.version != "")
@@ -192,7 +201,7 @@ CheckAllUpdates(silent := false) {
 
         wSections := ParseUpdateFile(FetchUpdate(work.update_url))
         SplitPath(work.path, , , , &basename)
-        wSect := FindSection(wSections, basename, work.name)
+        wSect := FindSection(wSections, false, basename, work.name)
 
         if IsObject(wSect) {
             dbg.Push(Format("{}: текущая v{}, найдена v{}", work.name, work.version, wSect.version))
@@ -205,17 +214,18 @@ CheckAllUpdates(silent := false) {
     }
 
     if (launcherUpd || updates.Length > 0) {
+        g_UpdateCenterOpen := true
         ShowUpdatesCenter(launcherUpd, updates)
     } else if (!silent) {
         msg := "Обновлений нет.`n`nДиагностика:`n"
-        for i, v in dbg
+        for v in dbg
             msg .= v "`n"
         MsgBox(msg, "Проверка обновлений", "Iconi")
     }
 }
 
 ShowUpdatesCenter(launcherUpd, updates) {
-    global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_GREEN
+    global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN, g_UpdateCenterOpen
 
     uGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Центр обновлений")
     uGui.BackColor := CLR_BG
@@ -228,25 +238,43 @@ ShowUpdatesCenter(launcherUpd, updates) {
     t1.SetFont("s14 Bold")
 
     y := 60
+    cardH   := 120
+    cardGap := 10
 
     if IsObject(launcherUpd) {
-        uGui.Add("Text", Format("x15 y{} w520 h70 Background{}", y, CLR_CARD), "")
-        uGui.Add("Text", Format("x30 y{} w480 h22 Background{} c{}", y+10, CLR_CARD, CLR_TEXT), launcherUpd.name)
+        uGui.Add("Text", Format("x15 y{} w520 h{} Background{}", y, cardH, CLR_CARD), "")
+
+        nameTxt := uGui.Add("Text", Format("x30 y{} w480 h22 Background{} c{}", y+10, CLR_CARD, CLR_TEXT), launcherUpd.name)
+        nameTxt.SetFont("s10 Bold")
+
         uGui.Add("Text", Format("x30 y{} w480 h18 Background{} c{}", y+35, CLR_CARD, CLR_GREEN), "v" launcherUpd.old "  →  v" launcherUpd.new)
+
+        if (launcherUpd.log != "") {
+            logTxt := uGui.Add("Text", Format("x30 y{} w480 h60 Background{} c{} +Wrap", y+57, CLR_CARD, CLR_TEXT_DIM), "📝 " launcherUpd.log)
+            logTxt.SetFont("s9")
+        }
 
         btn := uGui.Add("Text", Format("x460 y{} w60 h24 +0x200 +0x100 Center Background{} c{}", y+10, CLR_BG, CLR_GOLD), "Обновить")
         btn.OnEvent("Click", (*) => UpdateLauncher(launcherUpd.url, A_ScriptFullPath, uGui, launcherUpd.bgurl))
-        y += 80
+        y += cardH + cardGap
     }
 
     for u in updates {
-        uGui.Add("Text", Format("x15 y{} w520 h70 Background{}", y, CLR_CARD), "")
-        uGui.Add("Text", Format("x30 y{} w480 h22 Background{} c{}", y+10, CLR_CARD, CLR_TEXT), u.icon " " u.name)
+        uGui.Add("Text", Format("x15 y{} w520 h{} Background{}", y, cardH, CLR_CARD), "")
+
+        nameTxt := uGui.Add("Text", Format("x30 y{} w480 h22 Background{} c{}", y+10, CLR_CARD, CLR_TEXT), u.icon " " u.name)
+        nameTxt.SetFont("s10 Bold")
+
         uGui.Add("Text", Format("x30 y{} w480 h18 Background{} c{}", y+35, CLR_CARD, CLR_GREEN), "v" u.old "  →  v" u.new)
+
+        if (u.log != "") {
+            logTxt := uGui.Add("Text", Format("x30 y{} w480 h60 Background{} c{} +Wrap", y+57, CLR_CARD, CLR_TEXT_DIM), "📝 " u.log)
+            logTxt.SetFont("s9")
+        }
 
         btn := uGui.Add("Text", Format("x460 y{} w60 h24 +0x200 +0x100 Center Background{} c{}", y+10, CLR_BG, CLR_GOLD), "Обновить")
         btn.OnEvent("Click", UpdateWork.Bind(u, uGui))
-        y += 80
+        y += cardH + cardGap
     }
 
     y += 10
@@ -257,28 +285,31 @@ ShowUpdatesCenter(launcherUpd, updates) {
         btnAll.OnEvent("Click", UpdateAllWorks.Bind(updates, uGui))
     }
 
-    btnClose := uGui.Add("Text", Format("x285 y{} w250 h40 +0x200 +0x100 Center Background{} c{}", y, CLR_CARD, CLR_TEXT), "Закрыть")
-    btnClose.OnEvent("Click", (*) => uGui.Destroy())
+    closeHandler(*) {
+        global g_UpdateCenterOpen
+        g_UpdateCenterOpen := false
+        try uGui.Destroy()
+    }
 
-    uGui.OnEvent("Close", (*) => uGui.Destroy())
+    btnClose := uGui.Add("Text", Format("x285 y{} w250 h40 +0x200 +0x100 Center Background{} c{}", y, CLR_CARD, CLR_TEXT), "Закрыть")
+    btnClose.OnEvent("Click", closeHandler)
+
+    uGui.OnEvent("Close", closeHandler)
     uGui.Show(Format("w550 h{} Center", y + 60))
 
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 }
 
-; Backup + скачивание работы с ротацией (5 последних)
 DownloadWork(u) {
     global BackupDir
     SplitPath(u.path, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
 
-    ; Создать backup
     if FileExist(u.path) && DirExist(BackupDir) {
         bakName := name_no_ext "_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext
         try FileCopy(u.path, BackupDir "\" bakName)
 
-        ; Ротация: оставить 5 последних копий
         backups := []
         Loop Files, BackupDir "\" name_no_ext "_*." ext, "F"
             backups.Push(A_LoopFilePath)
@@ -295,8 +326,10 @@ DownloadWork(u) {
 }
 
 UpdateWork(u, uGui, *) {
+    global g_UpdateCenterOpen
     try {
         DownloadWork(u)
+        g_UpdateCenterOpen := false
         MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi")
         uGui.Destroy()
         RebuildLauncher()
@@ -306,6 +339,7 @@ UpdateWork(u, uGui, *) {
 }
 
 UpdateAllWorks(updates, uGui, *) {
+    global g_UpdateCenterOpen
     ok := 0, fail := 0, failList := ""
     for u in updates {
         try {
@@ -320,14 +354,15 @@ UpdateAllWorks(updates, uGui, *) {
         MsgBox("Все " ok " работ успешно обновлены!", "Успех", "Iconi")
     else
         MsgBox(ok " обновлено, " fail " с ошибкой:`n`n" failList, "Внимание", "Icon!")
+    g_UpdateCenterOpen := false
     uGui.Destroy()
     RebuildLauncher()
 }
 
-; Замена лаунчера через временный AHK-скрипт (без .bat и без проблем с кириллицей)
 UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
-    global CLR_BG, CLR_GOLD, LauncherBackupDir
+    global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen
 
+    g_UpdateCenterOpen := false
     uGui.Destroy()
     SplitPath(targetPath, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
@@ -351,7 +386,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     }
     pGui.Destroy()
 
-    ; Backup старого лаунчера (3 последних)
     if FileExist(targetPath) && DirExist(LauncherBackupDir) {
         bakName := "Launcher_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext ".bak"
         try FileCopy(targetPath, LauncherBackupDir "\" bakName)
@@ -366,7 +400,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         }
     }
 
-    ; Временный AHK-скрипт-обновлятор (без cmd.exe — кириллица не ломается)
     updater := A_Temp "\nova_updater.ahk"
     q := Chr(34)
     updCode := "#Requires AutoHotkey v2.0`n"
@@ -388,7 +421,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
 ; ============================================================
 ;  Построение лаунчера
 ; ============================================================
-
 BuildLauncher() {
     global WorksDir, MyGui, StatusText, HeaderStatus, g_WorkCtrls, LAUNCHER_VERSION
     global CLR_BG, CLR_CARD, CLR_CARD_HOV, CLR_GOLD, CLR_GOLD_DIM
@@ -404,7 +436,6 @@ BuildLauncher() {
     MyGui.MarginX := 0
     MyGui.MarginY := 0
 
-    ; Фон (bg.png / bg.jpg)
     if FileExist(A_ScriptDir "\bg.png")
         MyGui.Add("Picture", "x0 y0 w620 h700", A_ScriptDir "\bg.png")
     else if FileExist(A_ScriptDir "\bg.jpg")
@@ -429,7 +460,6 @@ BuildLauncher() {
     subTxt := MyGui.Add("Text", "x83 y48 w400 h16 Background" CLR_BG, "ПАНЕЛЬ УПРАВЛЕНИЯ РАБОТАМИ")
     subTxt.SetFont("s8 Bold c" CLR_GOLD_DIM, "Segoe UI")
 
-    ; ✅ Динамический статус (бывший «● СИСТЕМА ГОТОВА»)
     HeaderStatus := MyGui.Add("Text", "x300 y26 w140 h18 Background" CLR_BG, "●  СИСТЕМА ГОТОВА")
     HeaderStatus.SetFont("s8 Bold c" CLR_GREEN, "Segoe UI")
 
@@ -489,7 +519,7 @@ BuildLauncher() {
 
             g_WorkCtrls.Push({
                 work: work, card: card, iconBox: iconBox, nameTxt: nameTxt,
-                descTxt: descTxt, dotTxt: dotTxt, baseY: y, isHover: false
+                descTxt: descTxt, dotTxt: dotTxt
             })
             y += 78
         }
@@ -544,13 +574,11 @@ SetHeaderStatus(text, color := "") {
 }
 
 ; ============================================================
-;  Эффекты и анимации
+;  Эффекты
 ; ============================================================
-
 HoverTick(*) {
     global g_WorkCtrls, CLR_CARD, CLR_CARD_HOV
     static lastHover := -1
-    ; ✅ flag=1 → HWND (а не classNN)
     MouseGetPos(, , , &ctrlHwnd, 1)
     newHover := -1
 
@@ -608,7 +636,6 @@ WatchWorksFolder(*) {
     }
     if (c != g_LastWorksCount) {
         g_LastWorksCount := c
-        ; ✅ Debounce: пересоздаём окно через 500мс после последнего изменения
         if !g_RebuildPending {
             g_RebuildPending := true
             SetTimer(() => (g_RebuildPending := false, RebuildLauncher()), -500)
@@ -617,9 +644,8 @@ WatchWorksFolder(*) {
 }
 
 ; ============================================================
-;  Системные фичи (Трей, Drag&Drop)
+;  Трей, Drag&Drop
 ; ============================================================
-
 SetupTray() {
     A_IconTip := "NOVA RP — панель работ"
     A_TrayMenu.Delete()
@@ -676,9 +702,8 @@ SaveWinPos() {
 }
 
 ; ============================================================
-;  Сканирование и меню (ПКМ)
+;  Сканирование
 ; ============================================================
-
 ScanWorks(dir) {
     results := []
     Loop Files, dir "\*.ahk", "F" {
@@ -687,7 +712,6 @@ ScanWorks(dir) {
         window := "", icon := "", desc := "", version := "", update_url := ""
         try {
             content := FileRead(fullPath, "UTF-8")
-            ; ✅ добавлен флаг `i` (регистронезависимо) для @Name / @Desc и т.д.
             if RegExMatch(content, "`ami)^\s*;\s*@icon\s*:\s*(.+?)\s*$", &m)
                 icon := Trim(m[1])
             if RegExMatch(content, "`ami)^\s*;\s*@name\s*:\s*(.+?)\s*$", &m) {
@@ -713,7 +737,6 @@ ScanWorks(dir) {
 }
 
 ShowWorkMenu(work, *) {
-    global StateFile
     m := Menu()
     m.Add("▶  Запустить",          (*) => LaunchWork(work))
     m.Add("📝  Редактировать",     (*) => Run('notepad.exe "' work.path '"'))
@@ -736,11 +759,10 @@ DeleteWork(work, *) {
 }
 
 ; ============================================================
-;  Запуск / Скрытие / Отслеживание
+;  Запуск / скрытие / отслеживание
 ; ============================================================
-
 LaunchWork(work, *) {
-    global StatusText, g_WatchingWindow, StateFile, CLR_GOLD
+    global StatusText, g_WatchingWindow, StateFile, CLR_GOLD, CLR_RED
 
     if !IsObject(StatusText)
         return
@@ -751,7 +773,7 @@ LaunchWork(work, *) {
 
     if !FileExist(work.path) {
         StatusText.Value := "✕  Файл не найден: " work.path
-        SetHeaderStatus("✕  ОШИБКА")
+        SetHeaderStatus("✕  ОШИБКА", CLR_RED)
         return
     }
 
@@ -785,7 +807,7 @@ LaunchWork(work, *) {
             launched := true
         } catch as e {
             StatusText.Value := "✕  Не удалось запустить: " e.Message
-            SetHeaderStatus("✕  ОШИБКА")
+            SetHeaderStatus("✕  ОШИБКА", CLR_RED)
             return
         }
     }
@@ -857,10 +879,6 @@ UpdateRunningDots(*) {
         }
     }
 }
-
-; ============================================================
-;  Кнопки панели
-; ============================================================
 
 OpenWorksFolder(*) {
     global WorksDir
