@@ -7,7 +7,7 @@
 ; @window: ⛏️ Карьер
 ; @desc: E старт/стоп · F10 скрыть · F2 выход
 ; @version: 2.4
-; @update_url:
+; @update_url:https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
 ;  Авто-элевация — без админа AHK не ловит хоткеи в игре
