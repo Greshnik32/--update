@@ -4,9 +4,9 @@ Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launch
 Changelog=Переработаны окна обновлений
 
 [Нефтескважина]
-Version=1.0
+Version=1.1
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Нефтескважина.ahk
-Changelog=Исправлен баг; Добавлен прогресс-бар
+Changelog=Исправлен баг; Автозагрузка сохранённых настроек в поля GUI
 
 [Карьер]
 Version=1.1
