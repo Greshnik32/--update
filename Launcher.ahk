@@ -10,7 +10,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "1.1"
+global LAUNCHER_VERSION := "2.0"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
