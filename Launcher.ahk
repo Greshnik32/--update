@@ -2,7 +2,7 @@
 #SingleInstance Force
 SetTitleMatchMode(2)
 
-global LAUNCHER_VERSION := "1.1"
+global LAUNCHER_VERSION := "1.2"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir := A_ScriptDir "\works"
@@ -68,25 +68,20 @@ DownloadFile(url, destPath) {
     if !IsObject(body)
         throw Error("Пустой ответ")
 
-    ; Получаем указатель на данные и длину массива
     pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
     length := body.MaxIndex() + 1
 
     if (length = 0)
         throw Error("Пустой ответ")
 
-    ; Создаем буфер нужного размера и копируем в него данные
     buf := Buffer(length)
     DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
 
-    ; Записываем буфер в файл в бинарном режиме
     f := FileOpen(destPath, "w", "CP0")
     f.RawWrite(buf, length)
     f.Close()
 }
 
-; Разбирает INI-подобный файл в Map секций: {Name: {version, url, log}}
-; Поддерживает и старый плоский формат (всё уходит в "Default").
 ParseUpdateFile(text) {
     sections := Map()
     if (text = "")
@@ -127,8 +122,6 @@ ParseUpdateFile(text) {
     return sections
 }
 
-; Ищет секцию по списку ключей (точное + регистронезависимое совпадение),
-; fallback на "Default", иначе "".
 FindSection(sections, keys*) {
     for k in keys {
         if (k = "")
@@ -143,6 +136,49 @@ FindSection(sections, keys*) {
     if sections.Has("Default")
         return sections["Default"]
     return ""
+}
+
+; ============================================================
+;  Диалоговые окна поверх всех окон
+; ============================================================
+ShowTopmostMsgBox(text, title := "", options := "") {
+    if (title != "")
+        SetTimer(FindMsgBoxTop.Bind(title), -50)
+    else
+        SetTimer(FindMsgBoxTop, -50)
+    return MsgBox(text, title, options)
+}
+
+FindMsgBoxTop(title := "", *) {
+    if (title != "")
+        hwnd := WinWait(title, , 1)
+    else
+        hwnd := WinWait("ahk_class #32770", , 1)
+    if (hwnd) {
+        try WinSetAlwaysOnTop(1, "ahk_id " hwnd)
+        try WinActivate("ahk_id " hwnd)
+    }
+}
+
+ShowToast(text, isError := false) {
+    global CLR_BG, CLR_GOLD, CLR_GREEN, CLR_RED
+    color := isError ? CLR_RED : CLR_GREEN
+
+    tg := Gui("+AlwaysOnTop +ToolWindow -Resize -MaximizeBox", isError ? "Ошибка" : "Готово")
+    tg.BackColor := CLR_BG
+    tg.MarginX := 15
+    tg.MarginY := 15
+    tg.SetFont("s10", "Segoe UI")
+    tg.Add("Text", Format("x-15 y-15 w430 h3 Background{}", CLR_GOLD), "")
+    txt := tg.Add("Text", Format("x15 y15 w400 h50 Background{} c{}", CLR_BG, color), text)
+    txt.SetFont("s11 Bold", "Segoe UI")
+    tg.Add("Text", Format("x-15 y75 w430 h3 Background{}", CLR_GOLD), "")
+
+    tg.Show("w400 h90 Center")
+    try WinSetAlwaysOnTop(1, "ahk_id " tg.Hwnd)
+    try WinActivate("ahk_id " tg.Hwnd)
+    Sleep(2200)
+    try tg.Destroy()
 }
 
 ; ============================================================
@@ -192,7 +228,7 @@ CheckAllUpdates(silent := false) {
         msg := "Обновлений нет.`n`nДиагностика:`n"
         for i, v in dbg
             msg .= v "`n"
-        MsgBox(msg, "Проверка обновлений", "Iconi")
+        ShowTopmostMsgBox(msg, "Проверка обновлений", "Iconi")
     }
 }
 
@@ -245,6 +281,10 @@ ShowUpdatesCenter(launcherUpd, updates) {
     uGui.OnEvent("Close", (*) => uGui.Destroy())
     uGui.Show(Format("w550 h{} Center", y + 60))
 
+    try WinSetAlwaysOnTop(1, "ahk_id " uGui.Hwnd)
+    try WinActivate("ahk_id " uGui.Hwnd)
+    try WinWaitActive("ahk_id " uGui.Hwnd, "", 1)
+
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 }
@@ -260,48 +300,121 @@ DownloadWork(u) {
 UpdateWork(u, uGui, *) {
     try {
         DownloadWork(u)
-        MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi")
-        uGui.Destroy()
+        try uGui.Destroy()
         RebuildLauncher()
+        ShowToast(u.name " успешно обновлена до v" u.new "!")
     } catch as e {
-        MsgBox("Ошибка обновления: " e.Message, "Ошибка", "Iconx")
+        ShowToast("Ошибка обновления: " e.Message, true)
     }
 }
 
 UpdateAllWorks(updates, uGui, *) {
+    success := 0
+    errors  := 0
     for u in updates {
-        try DownloadWork(u)
+        try {
+            DownloadWork(u)
+            success += 1
+        } catch {
+            errors += 1
+        }
     }
-    MsgBox("Все работы успешно обновлены!", "Успех", "Iconi")
-    uGui.Destroy()
+    try uGui.Destroy()
     RebuildLauncher()
+    if (errors > 0)
+        ShowToast(Format("Обновлено: {}. Ошибок: {}", success, errors), true)
+    else
+        ShowToast(Format("Все работы успешно обновлены ({})", success))
 }
 
+; ============================================================
+;  Загрузка лаунчера — async, с прогресс-баром
+; ============================================================
 UpdateLauncher(dlUrl, targetPath, uGui, *) {
-    global CLR_BG, CLR_GOLD
+    global CLR_BG, CLR_GOLD, CLR_TEXT
 
     uGui.Destroy()
     SplitPath(targetPath, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
 
+    ; --- Окно прогресса ---
     pGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Загрузка лаунчера...")
     pGui.BackColor := CLR_BG
+    pGui.MarginX := 15
+    pGui.MarginY := 15
     pGui.SetFont("s10", "Segoe UI")
-    pGui.Add("Text", Format("x15 y15 w300 c{} Background{}", CLR_GOLD, CLR_BG), "Скачивание обновления лаунчера...")
-    pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 Background{} c{}", CLR_BG, CLR_GOLD), 0)
-    pGui.Show("w330 h80 Center")
+    pGui.Add("Text", Format("x-15 y-15 w350 h3 Background{}", CLR_GOLD), "")
+    statusTxt := pGui.Add("Text", Format("x15 y15 w320 h20 Background{} c{}", CLR_BG, CLR_TEXT), "Подготовка...")
+    pBar := pGui.Add("Progress", Format("x15 y45 w320 h20 Background{} c{}", CLR_BG, CLR_GOLD), 0)
+    pGui.Show("w350 h80 Center")
 
+    try WinSetAlwaysOnTop(1, "ahk_id " pGui.Hwnd)
+    try WinActivate("ahk_id " pGui.Hwnd)
+    try WinWaitActive("ahk_id " pGui.Hwnd, "", 1)
+    Sleep(150)
+
+    ; --- Асинхронная загрузка с поллингом ReadyState ---
     try {
-        DownloadFile(dlUrl, tempFile)
+        whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.Open("GET", dlUrl, true)
+        whr.Send()
+
+        startTime := A_TickCount
+        timeout   := 60000
+        lastPct   := -1
+
+        while (whr.ReadyState != 4) {
+            if (A_TickCount - startTime > timeout) {
+                try whr.Abort()
+                throw Error("Таймаут загрузки (60 сек)")
+            }
+            elapsed := (A_TickCount - startTime) / 1000
+            pct := elapsed < 12
+                ? Round(elapsed / 12 * 85)
+                : Min(90, 85 + Round((elapsed - 12) / 20 * 5))
+            if (pct != lastPct) {
+                pBar.Value := pct
+                statusTxt.Value := Format("Скачивание... ~{}%", pct)
+                lastPct := pct
+            }
+            Sleep(80)
+        }
+
+        if (whr.Status != 200)
+            throw Error("HTTP " whr.Status)
+
+        statusTxt.Value := "Запись файла..."
+        pBar.Value := 95
+        Sleep(150)
+
+        body := whr.ResponseBody
+        if !IsObject(body)
+            throw Error("Пустой ответ")
+
+        pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
+        length := body.MaxIndex() + 1
+        if (length = 0)
+            throw Error("Пустой ответ")
+
+        buf := Buffer(length)
+        DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
+
+        f := FileOpen(tempFile, "w", "CP0")
+        f.RawWrite(buf, length)
+        f.Close()
+
+        statusTxt.Value := "Готово!"
         pBar.Value := 100
+        Sleep(500)
     } catch as e {
-        MsgBox("Ошибка: " e.Message)
-        pGui.Destroy()
+        try pGui.Destroy()
+        ShowTopmostMsgBox("Ошибка загрузки: " e.Message, "Ошибка", "Iconx")
         return
     }
 
-    pGui.Destroy()
+    try pGui.Destroy()
 
+    ; --- Запуск batch-апдейтера ---
     batFile := A_Temp "\updater_launcher.bat"
     pid := DllCall("GetCurrentProcessId")
 
@@ -456,7 +569,6 @@ BuildLauncher() {
     MyGui.Add("Text", Format("x0 y{} w620 h3 Background{}", y, CLR_GOLD), "")
     y += 10
 
-    ; --- Подпись автора ---
     authorTxt := MyGui.Add("Text", Format("x0 y{} w620 h16 Center Background{} c{}", y, CLR_BG, CLR_GOLD_DIM), "Автор: GRESHNIK32")
     authorTxt.SetFont("s9 Bold", "Segoe UI")
     y += 24
@@ -657,7 +769,7 @@ ShowWorkMenu(work, *) {
 }
 
 DeleteWork(work, *) {
-    if (MsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon?") = "Yes")
+    if (ShowTopmostMsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon?") = "Yes")
         try FileDelete(work.path)
     RebuildLauncher()
 }
