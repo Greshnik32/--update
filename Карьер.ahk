@@ -1,16 +1,16 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 #UseHook
 
 ; @icon: ⛏️
 ; @name: Карьер
 ; @window: ⛏️ Карьер
-; @desc: E старт/стоп · F10 скрыть · F2 выход
-; @version: 1.1
-; @update_url:https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
+; @desc: E старт/стоп · бот жмёт E/У · F10 скрыть · F2 выход
+; @version: 1.0
+; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
-;  Авто-элевация — без админа AHK не ловит хоткеи в игре
+;  Авто-элевация
 ; ============================================================
 if !A_IsAdmin {
     try {
@@ -25,7 +25,8 @@ if !A_IsAdmin {
     }
 }
 
-SendMode("Input")
+SendMode("Event")
+SetKeyDelay(30, 30)
 
 global running         := false
 global g_SessionCycles := 0
@@ -33,7 +34,10 @@ global g_StartTime     := 0
 global g_HoldTime      := 5.0
 global g_PreDelay      := 0.0
 global g_HitTime       := 4.0
-global interactKey     := "t"
+
+; Единая физическая клавиша E/У — скан-код 0x12.
+; Используется и как хоткей запуска (VK_E), и как эмуляция в игре.
+global E_SCAN := "sc012"
 
 global CLR_BG       := "101216"
 global CLR_CARD     := "1A1D23"
@@ -58,9 +62,18 @@ LoadSettingsSilent()
 BuildGui()
 OnExit((*) => OnAppExit())
 
+; E (англ.) и У (рус.) — одна и та же физическая клавиша (VK_E = 0x45).
+; Хоткей работает в любой раскладке.
 E::   ToggleBot()
 F10:: ToggleShowHide()
 F2::  ExitBot()
+
+; ============================================================
+;  Освобождение E (страховка от залипания)
+; ============================================================
+ReleaseE() {
+    try Send("{" E_SCAN " up}")
+}
 
 ; ============================================================
 ;  Активация окна игры
@@ -94,6 +107,7 @@ OnAppExit(*) {
     global running
     if (running)
         running := false
+    ReleaseE()
     try {
         ReadGuiValues()
         SaveSettingsSilent()
@@ -174,7 +188,6 @@ BuildGui() {
     sub := MyGui.Add("Text", Format("x20 y42 w300 h20 Background{} c{}", CLR_BG, CLR_TEXT_DIM), "АВТОМАТИЗАЦИЯ ДОБЫЧИ")
     sub.SetFont("s8 Bold", "Segoe UI")
 
-    ; Индикатор прав
     AdminBadge := MyGui.Add("Text", Format("x400 y15 w165 h22 +0x200 Center Background{}", CLR_CARD), "")
     AdminBadge.SetFont("s8 Bold", "Segoe UI")
     if A_IsAdmin {
@@ -185,7 +198,6 @@ BuildGui() {
         AdminBadge.Value := "⚠ БЕЗ АДМИНА"
     }
 
-    ; --- Настройки ---
     MyGui.Add("Text", Format("x15 y75 w550 h140 Background{}", CLR_CARD), "")
 
     MyGui.Add("Text", Format("x30 y90 w220 Background{} c{}", CLR_CARD, CLR_TEXT), "Время зажатия клавиши (сек):")
@@ -201,7 +213,6 @@ BuildGui() {
     DarkMode(EditPre)
     DarkMode(EditHit)
 
-    ; --- Статистика ---
     MyGui.Add("Text", Format("x15 y225 w550 h85 Background{}", CLR_CARD), "")
 
     MyGui.Add("Text", Format("x30 y240 w160 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Циклов за сессию:")
@@ -212,7 +223,6 @@ BuildGui() {
     StatsTimeText := MyGui.Add("Text", Format("x200 y272 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "00:00")
     StatsTimeText.SetFont("s11 Bold")
 
-    ; --- Кнопки ---
     yBtn := 325
 
     StartBtn := MyGui.Add("Text", Format("x15 y{} w170 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), "▶ Запустить (E)")
@@ -228,18 +238,17 @@ BuildGui() {
     hideBtn := MyGui.Add("Text", Format("x445 y{} w120 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), "👁 Скрыть (F10)")
     hideBtn.OnEvent("Click", ToggleShowHide)
 
-    ; --- Статус ---
     yStatus := yBtn + 55
-    StatusText := MyGui.Add("Text", Format("x20 y{} w540", yStatus), "Готов. Нажмите E для старта.")
+    StatusText := MyGui.Add("Text", Format("x20 y{} w540", yStatus), "Готов. Нажмите E (или У) для старта.")
     StatusText.SetFont(Format("s9 c{}", CLR_TEXT_DIM), "Segoe UI")
 
     yHelp1 := yStatus + 25
     MyGui.Add("Text", Format("x20 y{} w540 c{}", yHelp1, CLR_TEXT_DIM),
-        "E — старт/стоп  ·  F10 — показать/скрыть  ·  F2 — выход")
+        "E / У — старт/стоп (одна физическая клавиша)  ·  F10 — скрыть  ·  F2 — выход")
     MyGui.Add("Text", Format("x20 y{} w540 c{}", yHelp1 + 18, CLR_TEXT_DIM),
-        "Клавиша действия бота: T (англ.). Время — в секундах (1, 0.5, 1.25).")
+        "Бот зажимает ту же клавишу E/У в игре — скан-код, работает в любой раскладке.")
     MyGui.Add("Text", Format("x20 y{} w540 c{}", yHelp1 + 36, CLR_TEXT_DIM),
-        "Запускайте игру и скрипт от имени администратора (UAC поднимется сам).")
+        "⚠ Пока бот работает, физическое E в игре не сработает (перехватывается хоткеем).")
 
     MyGui.Add("Text", Format("x-15 y{} w620 h3 Background{}", yHelp1 + 65, CLR_GOLD), "")
 
@@ -266,6 +275,7 @@ ToggleBot(*) {
     if (running) {
         running := false
         SetTimer(UpdateStatsUI, 0)
+        ReleaseE()
         StartBtn.Text := "▶ Запустить (E)"
         StartBtn.Opt(Format("Background{} c{}", CLR_CARD, CLR_GOLD))
         SetStatus("Остановлено. Циклов: " g_SessionCycles, CLR_GOLD)
@@ -282,9 +292,12 @@ ToggleBot(*) {
         return
     }
 
-    ; Дождаться, пока пользователь отпустит физический E
+    ; Дождаться, пока игрок отпустит физическую E/У
     while GetKeyState("e", "P")
         Sleep(20)
+
+    ; Дать игре 200 мс на стабилизацию фокуса
+    Sleep(200)
 
     running         := true
     g_SessionCycles := 0
@@ -310,7 +323,7 @@ SleepChunks(ms) {
 }
 
 BotLoop() {
-    global running, g_HoldTime, g_PreDelay, g_HitTime, interactKey
+    global running, g_HoldTime, g_PreDelay, g_HitTime, E_SCAN
     global g_SessionCycles, CLR_GOLD
 
     while (running) {
@@ -322,9 +335,10 @@ BotLoop() {
         if (!running)
             break
 
-        Send("{" interactKey " down}")
+        ; Эмулируем физическую E/У — скан-код, не зависит от раскладки
+        Send("{" E_SCAN " down}")
         SleepChunks(Round(g_HoldTime * 1000))
-        Send("{" interactKey " up}")
+        Send("{" E_SCAN " up}")
 
         if (!running)
             break
@@ -354,6 +368,7 @@ ToggleShowHide(*) {
 ExitBot(*) {
     global running
     running := false
+    ReleaseE()
     ExitApp()
 }
 
