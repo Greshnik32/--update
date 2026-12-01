@@ -43,23 +43,22 @@ SetTimer(WatchWorksFolder, 2000)
 SetTimer(CheckGameRunning, 3000)
 SetTimer(() => CheckAllUpdates(true), -4000)
 
-; Запуск автостарта
 RunAutoStartWorks()
 
 ; ============================================================
-;  Кастомное перетаскивание окна (-Caption)
+;  Кастомное перетаскивание окна
 ; ============================================================
 OnMessage(0x0201, WM_LBUTTONDOWN)
 WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
     global MyGui
     if (hwnd != MyGui.Hwnd) {
-        ; Позволяем перетаскивать только за верхнюю панель (y < 80)
         MouseGetPos(,,,&ctrlHwnd)
         if (ctrlHwnd == MyGui.Hwnd) {
             CoordMode "Mouse", "Client"
             MouseGetPos(&mx, &my)
-            if (my < 80)
+            if (my < 80) {
                 PostMessage(0xA1, 2, 0, , "ahk_id " hwnd)
+            }
         }
     }
 }
@@ -75,7 +74,9 @@ FetchUpdate(url) {
         if (whr.Status = 200) {
             return whr.ResponseText
         }
-    } catch as e {}
+    } catch {
+        ; Сеть недоступна
+    }
     return ""
 }
 
@@ -106,7 +107,7 @@ DownloadFile(url, destPath) {
         f := FileOpen(destPath, "w", "CP0")
         f.RawWrite(buf, length)
         f.Close()
-    } catch as e {
+    } catch Error as e {
         throw Error(e.Message)
     }
 }
@@ -122,7 +123,6 @@ AddLog(msg) {
     time := FormatTime(A_Now, "HH:mm:ss")
     current := g_LogEdit.Value
     g_LogEdit.Value := current "[" time "] " msg "`r`n"
-    ; Скролл вниз
     SendMessage(0x115, 7, 0, g_LogEdit)
 }
 
@@ -140,15 +140,14 @@ ShowDialog(text, title := "", isConfirm := false) {
     result := ""
     if (isConfirm) {
         btnYes := g.Add("Text", Format("x110 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Да")
-        btnYes.SetFont("s10 Bold", "Segoe UI")
-        btnYes.OnEvent("Click", (*) => (result := "Yes", g.Destroy()))
+        btnYes.OnEvent("Click", (*) => { result := "Yes", g.Destroy() })
         btnNo := g.Add("Text", Format("x240 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "Нет")
-        btnNo.OnEvent("Click", (*) => (result := "No", g.Destroy()))
+        btnNo.OnEvent("Click", (*) => { result := "No", g.Destroy() })
     } else {
         btnOk := g.Add("Text", Format("x175 y125 w100 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "ОК")
-        btnOk.OnEvent("Click", (*) => (result := "OK", g.Destroy()))
+        btnOk.OnEvent("Click", (*) => { result := "OK", g.Destroy() })
     }
-    g.OnEvent("Close", (*) => (result := "", g.Destroy()))
+    g.OnEvent("Close", (*) => { result := "", g.Destroy() })
     g.Show("w450 h175 Center")
     try WinSetAlwaysOnTop(1, "ahk_id " g.Hwnd)
     WinWaitClose("ahk_id " g.Hwnd)
@@ -186,51 +185,39 @@ BuildLauncher() {
     }
     g_WorkCtrls := []
 
-    ; Окно без рамки (-Caption), с границей (+Border)
     MyGui := Gui("-Caption +Border +AlwaysOnTop", "NOVA RP — Панель работ")
     MyGui.BackColor := CLR_BG
     MyGui.MarginX := 0
     MyGui.MarginY := 0
 
-    ; Фоновая картинка (если существует bg.png)
     if FileExist(A_ScriptDir "\bg.png") {
         MyGui.Add("Picture", "x0 y0 w620 h700", A_ScriptDir "\bg.png")
     } else if FileExist(A_ScriptDir "\bg.jpg") {
         MyGui.Add("Picture", "x0 y0 w620 h700", A_ScriptDir "\bg.jpg")
     }
 
-    ; Верхняя панель (Кастомный заголовок)
     MyGui.Add("Text", "x0 y0 w620 h3 Background" CLR_GOLD, "")
     
-    ; Кнопка закрытия и сворачивания
     closeBtn := MyGui.Add("Text", Format("x585 y5 w25 h25 +0x200 Center Background{} c{}", CLR_BG, CLR_RED), "✕")
-    closeBtn.SetFont("s12 Bold", "Segoe UI")
     closeBtn.OnEvent("Click", (*) => ExitApp())
-    
     minBtn := MyGui.Add("Text", Format("x555 y5 w25 h25 +0x200 Center Background{} c{}", CLR_BG, CLR_TEXT), "—")
-    minBtn.SetFont("s12 Bold", "Segoe UI")
     minBtn.OnEvent("Click", (*) => MyGui.Minimize())
 
-    ; Логотип и шапка
     MyGui.Add("Text", "x20 y15 w48 h48 +0x200 Center Background" CLR_ICON_BG, "N").SetFont("s24 Bold Italic c" CLR_GOLD, "Segoe UI")
     MyGui.Add("Text", "x75 y15 w110 h32 Background" CLR_BG, "NOVA").SetFont("s24 Bold Italic c" CLR_GOLD, "Arial Black")
     MyGui.Add("Text", "x185 y20 w60 h24 Background" CLR_BG, "RP").SetFont("s16 Bold c" CLR_TEXT, "Segoe UI")
     MyGui.Add("Text", "x78 y48 w400 h16 Background" CLR_BG, "ПАНЕЛЬ УПРАВЛЕНИЯ РАБОТАМИ").SetFont("s8 Bold c" CLR_GOLD_DIM, "Segoe UI")
     
     verTxt := MyGui.Add("Text", Format("x530 y22 w70 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "v" LAUNCHER_VERSION)
-    verTxt.SetFont("s9 Bold", "Segoe UI")
-
     updBtn := MyGui.Add("Text", Format("x450 y22 w70 h22 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_GOLD), "🔄 Обн.")
     updBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
 
     MyGui.Add("Text", "x0 y75 w620 h1 Background" CLR_GOLD, "")
 
-    ; Поиск
     MyGui.Add("Text", Format("x20 y90 w50 Background{} c{}", CLR_BG, CLR_TEXT), "🔍")
     g_SearchEdit := MyGui.Add("Edit", Format("x45 y88 w250 h24 -E0x200 Background{} c{}", CLR_CARD, CLR_TEXT), "")
     g_SearchEdit.OnEvent("Change", (*) => FilterWorks())
 
-    ; Список работ
     works := ScanWorks(WorksDir)
     y := 120
 
@@ -249,7 +236,6 @@ BuildLauncher() {
             descTxt := MyGui.Add("Text", Format("x95 y{} w380 h18 +0x100 Background{}", y + 38, CLR_CARD), descText)
             descTxt.SetFont("s9 c" CLR_TEXT_DIM, "Segoe UI")
 
-            ; Чекбокс автостарта
             isAuto := IniRead(StateFile, "autostart", work.name, "0")
             autoCB := MyGui.Add("Checkbox", Format("x480 y{} w50 h20 Background{} c{}", y + 35, CLR_CARD, CLR_TEXT_DIM), "Авто")
             if (isAuto = "1") {
@@ -257,32 +243,26 @@ BuildLauncher() {
             }
             autoCB.OnEvent("Click", (*) => ToggleAutoStart(work.name, autoCB.Value))
 
-            ; Кнопка Запустить
             runBtn := MyGui.Add("Text", Format("x535 y{} w50 h24 +0x200 +0x100 Center Background{} c{}", y + 10, CLR_ICON_BG, CLR_GOLD), "▶")
             runBtn.OnEvent("Click", LaunchWork.Bind(work))
 
-            ; Обработчики наведения и ПКМ
             for ctrl in [card, iconBox, nameTxt, descTxt] {
                 ctrl.OnEvent("Click", LaunchWork.Bind(work))
                 ctrl.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
             }
-            
             g_WorkCtrls.Push({work: work, card: card, iconBox: iconBox, nameTxt: nameTxt, descTxt: descTxt, y: y})
             y += 78
         }
     }
 
-    ; Нижняя панель
     yBottom := y + 10
     MyGui.Add("Text", Format("x0 y{} w620 h1 Background{}", yBottom, CLR_GOLD), "")
 
     folderBtn := MyGui.Add("Text", Format("x25 y{} w140 h32 +0x200 +0x100 Center Background{} c{}", yBottom + 10, CLR_CARD, CLR_GOLD), "📂 Папка")
     folderBtn.OnEvent("Click", OpenWorksFolder)
-
     logToggle := MyGui.Add("Text", Format("x175 y{} w140 h32 +0x200 +0x100 Center Background{} c{}", yBottom + 10, CLR_CARD, CLR_TEXT), "📜 Логи")
     logToggle.OnEvent("Click", ToggleLog)
 
-    ; Панель логов (скрыта по умолчанию)
     g_LogEdit := MyGui.Add("Edit", Format("x25 y{} w570 h100 -E0x200 Background{} c{} ReadOnly", yBottom + 50, CLR_BG, CLR_TEXT), "")
     g_LogEdit.SetFont("s9 Consolas")
     g_LogEdit.Visible := false
@@ -292,7 +272,6 @@ BuildLauncher() {
 
     MyGui.OnEvent("Close", (*) => SaveWinPos())
     
-    ; Загрузка позиции
     sx := IniRead(StateFile, "win", "x", "")
     sy := IniRead(StateFile, "win", "y", "")
     posOpt := (sx != "" && sy != "") ? "x" sx " y" sy : "Center"
@@ -303,11 +282,11 @@ BuildLauncher() {
     
     AddLog("Лаунчер запущен")
     UpdateRunningDots()
-    FilterWorks() ; Применяем поиск и сортировку (избранное вверх)
+    FilterWorks()
 }
 
 ; ============================================================
-;  Логика фильтрации и избранного
+;  Логика
 ; ============================================================
 FilterWorks() {
     global g_SearchEdit, g_WorkCtrls
@@ -335,8 +314,7 @@ ToggleAutoStart(workName, isChecked) {
 RunAutoStartWorks() {
     global g_WorkCtrls
     for entry in g_WorkCtrls {
-        isAuto := IniRead(StateFile, "autostart", entry.work.name, "0")
-        if (isAuto = "1") {
+        if (IniRead(StateFile, "autostart", entry.work.name, "0") = "1") {
             Sleep(1000)
             LaunchWork(entry.work)
         }
@@ -344,7 +322,7 @@ RunAutoStartWorks() {
 }
 
 ; ============================================================
-;  Работа с файлами и обновления
+;  Обновления
 ; ============================================================
 ParseUpdateFile(text) {
     sections := Map()
@@ -359,13 +337,13 @@ ParseUpdateFile(text) {
         }
         if RegExMatch(line, "^\[(.+)\]$", &m) {
             current := Trim(m[1])
-            sections[current] := {version: "", url: ""}
+            sections[current] := {version: "", url: "", bgurl: ""}
             hasSections := true
             continue
         }
         if !hasSections {
             if !sections.Has("Default") {
-                sections["Default"] := {version: "", url: ""}
+                sections["Default"] := {version: "", url: "", bgurl: ""}
             }
             current := "Default"
         }
@@ -376,6 +354,8 @@ ParseUpdateFile(text) {
             sections[current].version := Trim(m[1])
         } else if RegExMatch(line, "i)^Url=(.+)$", &m) {
             sections[current].url := Trim(m[1])
+        } else if RegExMatch(line, "i)^BgUrl=(.+)$", &m) {
+            sections[current].bgurl := Trim(m[1])
         }
     }
     return sections
@@ -402,7 +382,7 @@ CheckAllUpdates(silent := false) {
     lSections := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
     lSect := FindSection(lSections, "Launcher", "Лаунчер")
     if IsObject(lSect) && (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION) {
-        launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION, new: lSect.version, url: lSect.url}
+        launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION, new: lSect.version, url: lSect.url, bgurl: lSect.bgurl}
     }
 
     for entry in g_WorkCtrls {
@@ -430,7 +410,8 @@ ShowUpdatesCenter(launcherUpd, updates) {
     global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_GREEN
     uGui := Gui("+AlwaysOnTop -Caption +Border", "Центр обновлений")
     uGui.BackColor := CLR_BG
-    uGui.MarginX := 15, uGui.MarginY := 15
+    uGui.MarginX := 15
+    uGui.MarginY := 15
     uGui.Add("Text", Format("x-15 y-15 w550 h3 Background{}", CLR_GOLD), "")
     uGui.Add("Text", Format("x15 y15 w500 h30 Background{} c{}", CLR_BG, CLR_GOLD), "🚀 Доступны обновления!").SetFont("s14 Bold")
     y := 60
@@ -440,7 +421,7 @@ ShowUpdatesCenter(launcherUpd, updates) {
         uGui.Add("Text", Format("x30 y{} w480 h22 Background{} c{}", y+10, CLR_CARD, CLR_TEXT), launcherUpd.name)
         uGui.Add("Text", Format("x30 y{} w480 h18 Background{} c{}", y+35, CLR_CARD, CLR_GREEN), "v" launcherUpd.old "  →  v" launcherUpd.new)
         btn := uGui.Add("Text", Format("x460 y{} w60 h24 +0x200 Center Background{} c{}", y+10, CLR_BG, CLR_GOLD), "Обн.")
-        btn.OnEvent("Click", (*) => UpdateLauncher(launcherUpd.url, A_ScriptFullPath, uGui))
+        btn.OnEvent("Click", (*) => UpdateLauncher(launcherUpd.url, A_ScriptFullPath, uGui, launcherUpd.bgurl))
         y += 80
     }
     for u in updates {
@@ -460,11 +441,7 @@ ShowUpdatesCenter(launcherUpd, updates) {
 DownloadWork(u) {
     SplitPath(u.path, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
-    
-    ; Бэкап
-    backupFile := BackupDir "\" name_no_ext "_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext
-    try FileCopy(u.path, backupFile)
-
+    try FileCopy(u.path, BackupDir "\" name_no_ext "_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext)
     DownloadFile(u.url, tempFile)
     try FileDelete(u.path)
     FileMove(tempFile, u.path)
@@ -484,12 +461,17 @@ UpdateWork(u, uGui, *) {
     }
 }
 
-UpdateLauncher(dlUrl, targetPath, uGui, *) {
+UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     uGui.Destroy()
     tempFile := A_Temp "\launcher_update.ahk"
-    ShowToast("Скачивание лаунчера...")
+    ShowToast("Скачивание обновлений...")
     try {
         DownloadFile(dlUrl, tempFile)
+        
+        if (bgUrl != "") {
+            try DownloadFile(bgUrl, A_ScriptDir "\bg.png")
+        }
+
         bat := A_Temp "\upd.bat"
         FileAppend("@echo off`n:wait`ntasklist /FI `"PID eq " DllCall("GetCurrentProcessId") "`" | find /I `"" DllCall("GetCurrentProcessId") "`" >nul`nif not errorlevel 1 (timeout /t 1 >nul & goto wait)`ndel `"" targetPath "`"`nmove `"" tempFile "`" `"" targetPath "`"`nstart `"`" `"" targetPath "`"`ndel `"%~f0`"", bat)
         Run('"' bat '"', , "Hide")
@@ -500,7 +482,7 @@ UpdateLauncher(dlUrl, targetPath, uGui, *) {
 }
 
 ; ============================================================
-;  Эффекты и трей
+;  Эффекты и прочее
 ; ============================================================
 HoverTick() {
     global g_WorkCtrls, CLR_CARD, CLR_CARD_HOV
@@ -538,12 +520,12 @@ CheckGameRunning() {
         g_GameWasRunning := true
         if DllCall("IsWindowVisible", "Ptr", MyGui.Hwnd) {
             MyGui.Hide()
-            AddLog("Игра запущена. Лаунчер скрыт в трей.")
+            AddLog("Игра запущена. Скрыто в трей.")
         }
     } else if (!isRunning && g_GameWasRunning) {
         g_GameWasRunning := false
         MyGui.Show()
-        AddLog("Игра закрыта. Лаунчер развернут.")
+        AddLog("Игра закрыта. Развернуто.")
     }
 }
 
@@ -552,16 +534,15 @@ UpdateRunningDots() {
     for entry in g_WorkCtrls {
         wTitle := RTrim(Trim(entry.work.window), ".")
         if (wTitle != "") {
-            isRunning := WinExist(wTitle)
-            entry.iconBox.SetFont("s20 c" (isRunning ? "5EE07C" : "E8B339"), "Segoe UI Emoji")
+            entry.iconBox.SetFont("s20 c" (WinExist(wTitle) ? "5EE07C" : "E8B339"), "Segoe UI Emoji")
         }
     }
 }
 
 SetupTray() {
-    A_IconTip := "NOVA RP — панель работ"
+    A_IconTip := "NOVA RP"
     A_TrayMenu.Delete()
-    A_TrayMenu.Add("Показать панель", (*) => (MyGui.Show(), WinActivate("ahk_id " MyGui.Hwnd)))
+    A_TrayMenu.Add("Показать панель", (*) => { MyGui.Show(), WinActivate("ahk_id " MyGui.Hwnd) })
     A_TrayMenu.Add("Папка works", (*) => Run(WorksDir))
     A_TrayMenu.Add()
     A_TrayMenu.Add("Выход", (*) => ExitApp())
@@ -578,7 +559,7 @@ RebuildLauncher() {
         MyGui.Destroy()
     }
     BuildLauncher()
-    if isVis = 0 {
+    if (isVis = 0) {
         MyGui.Hide()
     }
 }
@@ -603,9 +584,8 @@ ShowWorkMenu(work, *) {
     m.Add("▶  Запустить", (*) => LaunchWork(work))
     m.Add("📝  Редактировать", (*) => Run('notepad.exe "' work.path '"'))
     m.Add("📂  Папка", (*) => Run('explorer.exe /select,"' work.path '"'))
-    m.Add("📌  В избранное", (*) => AddLog("Функция в разработке"))
     m.Add()
-    m.Add("❌  Удалить", (*) => (FileDelete(work.path), RebuildLauncher()))
+    m.Add("❌  Удалить", (*) => { FileDelete(work.path), RebuildLauncher() })
     MouseGetPos(&mx, &my)
     m.Show(mx, my)
 }
