@@ -72,8 +72,9 @@ FetchUpdate(url) {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
         whr.Open("GET", url, false)
         whr.Send()
-        if (whr.Status = 200)
+        if (whr.Status = 200) {
             return whr.ResponseText
+        }
     } catch as e {}
     return ""
 }
@@ -83,14 +84,21 @@ DownloadFile(url, destPath) {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
         whr.Open("GET", url, false)
         whr.Send()
-        if (whr.Status != 200) throw Error("HTTP " whr.Status)
+        
+        if (whr.Status != 200) {
+            throw Error("HTTP " whr.Status)
+        }
 
         body := whr.ResponseBody
-        if !IsObject(body) throw Error("Пустой ответ")
+        if !IsObject(body) {
+            throw Error("Пустой ответ")
+        }
 
         pData  := NumGet(ComObjValue(body) + 8 + A_PtrSize, "Ptr")
         length := body.MaxIndex() + 1
-        if (length = 0) throw Error("Пустой ответ")
+        if (length = 0) {
+            throw Error("Пустой ответ")
+        }
 
         buf := Buffer(length)
         DllCall("RtlMoveMemory", "Ptr", buf, "Ptr", pData, "Ptr", length)
@@ -108,7 +116,9 @@ DownloadFile(url, destPath) {
 ; ============================================================
 AddLog(msg) {
     global g_LogEdit
-    if !IsObject(g_LogEdit) return
+    if !IsObject(g_LogEdit) {
+        return
+    }
     time := FormatTime(A_Now, "HH:mm:ss")
     current := g_LogEdit.Value
     g_LogEdit.Value := current "[" time "] " msg "`r`n"
@@ -171,8 +181,9 @@ BuildLauncher() {
     global CLR_BG, CLR_CARD, CLR_CARD_HOV, CLR_GOLD, CLR_GOLD_DIM, CLR_TEXT, CLR_TEXT_DIM, CLR_ICON_BG, CLR_GREEN
     global g_LogEdit, g_SearchEdit, g_LogVisible
 
-    if IsObject(MyGui)
+    if IsObject(MyGui) {
         try MyGui.Destroy()
+    }
     g_WorkCtrls := []
 
     ; Окно без рамки (-Caption), с границей (+Border)
@@ -182,10 +193,11 @@ BuildLauncher() {
     MyGui.MarginY := 0
 
     ; Фоновая картинка (если существует bg.png)
-    if FileExist(A_ScriptDir "\bg.png")
+    if FileExist(A_ScriptDir "\bg.png") {
         MyGui.Add("Picture", "x0 y0 w620 h700", A_ScriptDir "\bg.png")
-    else if FileExist(A_ScriptDir "\bg.jpg")
+    } else if FileExist(A_ScriptDir "\bg.jpg") {
         MyGui.Add("Picture", "x0 y0 w620 h700", A_ScriptDir "\bg.jpg")
+    }
 
     ; Верхняя панель (Кастомный заголовок)
     MyGui.Add("Text", "x0 y0 w620 h3 Background" CLR_GOLD, "")
@@ -194,6 +206,7 @@ BuildLauncher() {
     closeBtn := MyGui.Add("Text", Format("x585 y5 w25 h25 +0x200 Center Background{} c{}", CLR_BG, CLR_RED), "✕")
     closeBtn.SetFont("s12 Bold", "Segoe UI")
     closeBtn.OnEvent("Click", (*) => ExitApp())
+    
     minBtn := MyGui.Add("Text", Format("x555 y5 w25 h25 +0x200 Center Background{} c{}", CLR_BG, CLR_TEXT), "—")
     minBtn.SetFont("s12 Bold", "Segoe UI")
     minBtn.OnEvent("Click", (*) => MyGui.Minimize())
@@ -239,8 +252,9 @@ BuildLauncher() {
             ; Чекбокс автостарта
             isAuto := IniRead(StateFile, "autostart", work.name, "0")
             autoCB := MyGui.Add("Checkbox", Format("x480 y{} w50 h20 Background{} c{}", y + 35, CLR_CARD, CLR_TEXT_DIM), "Авто")
-            if (isAuto = "1")
+            if (isAuto = "1") {
                 autoCB.Value := 1
+            }
             autoCB.OnEvent("Click", (*) => ToggleAutoStart(work.name, autoCB.Value))
 
             ; Кнопка Запустить
@@ -296,13 +310,20 @@ BuildLauncher() {
 ;  Логика фильтрации и избранного
 ; ============================================================
 FilterWorks() {
-    global g_SearchEdit, g_WorkCtrls, MyGui
+    global g_SearchEdit, g_WorkCtrls
     query := g_SearchEdit.Value
     for i, entry in g_WorkCtrls {
-        if (query = "" || InStr(entry.work.name, query) || InStr(entry.work.desc, query))
-            entry.card.Visible := true, entry.iconBox.Visible := true, entry.nameTxt.Visible := true, entry.descTxt.Visible := true
-        else
-            entry.card.Visible := false, entry.iconBox.Visible := false, entry.nameTxt.Visible := false, entry.descTxt.Visible := false
+        if (query = "" || InStr(entry.work.name, query) || InStr(entry.work.desc, query)) {
+            entry.card.Visible := true
+            entry.iconBox.Visible := true
+            entry.nameTxt.Visible := true
+            entry.descTxt.Visible := true
+        } else {
+            entry.card.Visible := false
+            entry.iconBox.Visible := false
+            entry.nameTxt.Visible := false
+            entry.descTxt.Visible := false
+        }
     }
 }
 
@@ -325,6 +346,53 @@ RunAutoStartWorks() {
 ; ============================================================
 ;  Работа с файлами и обновления
 ; ============================================================
+ParseUpdateFile(text) {
+    sections := Map()
+    if (text = "") {
+        return sections
+    }
+    current := "", hasSections := false
+    for line in StrSplit(text, "`n", "`r") {
+        line := Trim(line)
+        if (line = "" || SubStr(line, 1, 1) = ";") {
+            continue
+        }
+        if RegExMatch(line, "^\[(.+)\]$", &m) {
+            current := Trim(m[1])
+            sections[current] := {version: "", url: ""}
+            hasSections := true
+            continue
+        }
+        if !hasSections {
+            if !sections.Has("Default") {
+                sections["Default"] := {version: "", url: ""}
+            }
+            current := "Default"
+        }
+        if (current = "") {
+            continue
+        }
+        if RegExMatch(line, "i)^Version=(.+)$", &m) {
+            sections[current].version := Trim(m[1])
+        } else if RegExMatch(line, "i)^Url=(.+)$", &m) {
+            sections[current].url := Trim(m[1])
+        }
+    }
+    return sections
+}
+
+FindSection(sections, keys*) {
+    for k in keys {
+        if (k = "") {
+            continue
+        }
+        if sections.Has(k) {
+            return sections[k]
+        }
+    }
+    return ""
+}
+
 CheckAllUpdates(silent := false) {
     global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls
     updates := []
@@ -333,18 +401,21 @@ CheckAllUpdates(silent := false) {
 
     lSections := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
     lSect := FindSection(lSections, "Launcher", "Лаунчер")
-    if IsObject(lSect) && (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION)
+    if IsObject(lSect) && (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION) {
         launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION, new: lSect.version, url: lSect.url}
+    }
 
     for entry in g_WorkCtrls {
         work := entry.work
-        if !(work.HasProp("update_url") && work.update_url != "" && work.version != "")
+        if !(work.HasProp("update_url") && work.update_url != "" && work.version != "") {
             continue
+        }
         wSections := ParseUpdateFile(FetchUpdate(work.update_url))
         SplitPath(work.path, , , , &basename)
         wSect := FindSection(wSections, basename, work.name)
-        if IsObject(wSect) && (wSect.version != "" && wSect.url != "" && wSect.version != work.version)
+        if IsObject(wSect) && (wSect.version != "" && wSect.url != "" && wSect.version != work.version) {
             updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version, url: wSect.url, path: work.path, icon: work.icon})
+        }
     }
 
     if (launcherUpd || updates.Length > 0) {
@@ -353,66 +424,6 @@ CheckAllUpdates(silent := false) {
         ShowDialog("Обновлений нет.", "Проверка обновлений")
         AddLog("Обновлений не найдено")
     }
-}
-
-DownloadWork(u) {
-    SplitPath(u.path, , , &ext, &name_no_ext)
-    tempFile := A_Temp "\" name_no_ext "_update." ext
-    
-    ; Бэкап
-    backupFile := BackupDir "\" name_no_ext "_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext
-    try FileCopy(u.path, backupFile)
-
-    DownloadFile(u.url, tempFile)
-    try FileDelete(u.path)
-    FileMove(tempFile, u.path)
-}
-
-UpdateWork(u, uGui, *) {
-    try {
-        uGui.Destroy()
-        ShowToast("Скачивание " u.name "...")
-        DownloadWork(u)
-        AddLog("Обновлено: " u.name " до v" u.new)
-        RebuildLauncher()
-        ShowToast(u.name " успешно обновлена!")
-    } catch as e {
-        AddLog("Ошибка обновления " u.name ": " e.Message)
-        ShowToast("Ошибка: " e.Message, true)
-    }
-}
-
-; ============================================================
-;  Остальной вспомогательный код (сокращен для краткости)
-; ============================================================
-ParseUpdateFile(text) {
-    sections := Map()
-    if (text = "") return sections
-    current := "", hasSections := false
-    for line in StrSplit(text, "`n", "`r") {
-        line := Trim(line)
-        if (line = "" || SubStr(line, 1, 1) = ";") continue
-        if RegExMatch(line, "^\[(.+)\]$", &m) {
-            current := Trim(m[1]), sections[current] := {version: "", url: ""}, hasSections := true
-            continue
-        }
-        if !hasSections {
-            if !sections.Has("Default") sections["Default"] := {version: "", url: ""}
-            current := "Default"
-        }
-        if (current = "") continue
-        if RegExMatch(line, "i)^Version=(.+)$", &m) sections[current].version := Trim(m[1])
-        else if RegExMatch(line, "i)^Url=(.+)$", &m) sections[current].url := Trim(m[1])
-    }
-    return sections
-}
-
-FindSection(sections, keys*) {
-    for k in keys {
-        if (k = "") continue
-        if sections.Has(k) return sections[k]
-    }
-    return ""
 }
 
 ShowUpdatesCenter(launcherUpd, updates) {
@@ -446,8 +457,34 @@ ShowUpdatesCenter(launcherUpd, updates) {
     try WinSetAlwaysOnTop(1, "ahk_id " uGui.Hwnd)
 }
 
+DownloadWork(u) {
+    SplitPath(u.path, , , &ext, &name_no_ext)
+    tempFile := A_Temp "\" name_no_ext "_update." ext
+    
+    ; Бэкап
+    backupFile := BackupDir "\" name_no_ext "_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext
+    try FileCopy(u.path, backupFile)
+
+    DownloadFile(u.url, tempFile)
+    try FileDelete(u.path)
+    FileMove(tempFile, u.path)
+}
+
+UpdateWork(u, uGui, *) {
+    try {
+        uGui.Destroy()
+        ShowToast("Скачивание " u.name "...")
+        DownloadWork(u)
+        AddLog("Обновлено: " u.name " до v" u.new)
+        RebuildLauncher()
+        ShowToast(u.name " успешно обновлена!")
+    } catch as e {
+        AddLog("Ошибка обновления " u.name ": " e.Message)
+        ShowToast("Ошибка: " e.Message, true)
+    }
+}
+
 UpdateLauncher(dlUrl, targetPath, uGui, *) {
-    ; Использован старый добрый синхронный метод, чтобы не ломать ядро
     uGui.Destroy()
     tempFile := A_Temp "\launcher_update.ahk"
     ShowToast("Скачивание лаунчера...")
@@ -472,12 +509,19 @@ HoverTick() {
     newHover := -1
     for i, e in g_WorkCtrls {
         if (e.card.Hwnd = ctrlHwnd || e.iconBox.Hwnd = ctrlHwnd || e.nameTxt.Hwnd = ctrlHwnd || e.descTxt.Hwnd = ctrlHwnd) {
-            newHover := i, break
+            newHover := i
+            break
         }
     }
-    if (newHover = lastHover) return
-    if (lastHover >= 1) SetCardBg(g_WorkCtrls[lastHover], CLR_CARD)
-    if (newHover >= 1) SetCardBg(g_WorkCtrls[newHover], CLR_CARD_HOV)
+    if (newHover = lastHover) {
+        return
+    }
+    if (lastHover >= 1) {
+        SetCardBg(g_WorkCtrls[lastHover], CLR_CARD)
+    }
+    if (newHover >= 1) {
+        SetCardBg(g_WorkCtrls[newHover], CLR_CARD_HOV)
+    }
     lastHover := newHover
 }
 
@@ -490,13 +534,13 @@ SetCardBg(e, color) {
 CheckGameRunning() {
     global g_GameWasRunning, MyGui
     isRunning := WinExist("ahk_exe GTA5.exe") || WinExist("ahk_exe ragemp_v.exe") || WinExist("ahk_exe RAGE Multiplayer.exe")
-    if isRunning && !g_GameWasRunning {
+    if (isRunning && !g_GameWasRunning) {
         g_GameWasRunning := true
         if DllCall("IsWindowVisible", "Ptr", MyGui.Hwnd) {
             MyGui.Hide()
             AddLog("Игра запущена. Лаунчер скрыт в трей.")
         }
-    } else if !isRunning && g_GameWasRunning {
+    } else if (!isRunning && g_GameWasRunning) {
         g_GameWasRunning := false
         MyGui.Show()
         AddLog("Игра закрыта. Лаунчер развернут.")
@@ -524,7 +568,9 @@ SetupTray() {
     A_TrayMenu.Default := "Показать панель"
 }
 
-OpenWorksFolder() => Run(WorksDir)
+OpenWorksFolder() {
+    Run(WorksDir)
+}
 
 RebuildLauncher() {
     if IsObject(MyGui) {
@@ -532,12 +578,16 @@ RebuildLauncher() {
         MyGui.Destroy()
     }
     BuildLauncher()
-    if isVis = 0
+    if isVis = 0 {
         MyGui.Hide()
+    }
 }
 
 LaunchWork(work, *) {
-    if !FileExist(work.path) return ShowToast("Файл не найден!", true)
+    if !FileExist(work.path) {
+        ShowToast("Файл не найден!", true)
+        return
+    }
     wTitle := RTrim(Trim(work.window), ".")
     if (wTitle != "" && WinExist(wTitle)) {
         WinActivate(wTitle)
@@ -586,8 +636,9 @@ ToggleLog() {
 WatchWorksFolder() {
     global WorksDir, g_LastWorksCount
     c := 0
-    Loop Files, WorksDir "\*.ahk", "F"
+    Loop Files, WorksDir "\*.ahk", "F" {
         c++
+    }
     if (g_LastWorksCount = 0) {
         g_LastWorksCount := c
         return
@@ -596,4 +647,14 @@ WatchWorksFolder() {
         g_LastWorksCount := c
         RebuildLauncher()
     }
+}
+
+SaveWinPos() {
+    global MyGui, StateFile
+    try {
+        WinGetPos(&wx, &wy, , , "ahk_id " MyGui.Hwnd)
+        IniWrite(wx, StateFile, "win", "x")
+        IniWrite(wy, StateFile, "win", "y")
+    }
+    MyGui.Hide()
 }
