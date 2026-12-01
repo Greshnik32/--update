@@ -1,12 +1,14 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+#Warn All
 #UseHook
+#Include lib\Common.ahk
 
 ; @icon: ⛏️
 ; @name: Карьер
 ; @window: ⛏️ Карьер
 ; @desc: E старт/стоп · бот жмёт E/У · F10 скрыть · F2 выход
-; @version: 1.1
+; @version: 2.0
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
@@ -36,7 +38,6 @@ global g_PreDelay      := 0.0
 global g_HitTime       := 4.0
 
 ; Единая физическая клавиша E/У — скан-код 0x12.
-; Используется и как хоткей запуска (VK_E), и как эмуляция в игре.
 global E_SCAN := "sc012"
 
 global CLR_BG       := "101216"
@@ -62,42 +63,15 @@ LoadSettingsSilent()
 BuildGui()
 OnExit((*) => OnAppExit())
 
-; E (англ.) и У (рус.) — одна и та же физическая клавиша (VK_E = 0x45).
-; Хоткей работает в любой раскладке.
 E::   ToggleBot()
 F10:: ToggleShowHide()
 F2::  ExitBot()
 
 ; ============================================================
-;  Освобождение E (страховка от залипания)
+;  Освобождение E
 ; ============================================================
 ReleaseE() {
     try Send("{" E_SCAN " up}")
-}
-
-; ============================================================
-;  Активация окна игры
-; ============================================================
-TryActivateGame() {
-    for exe in ["ahk_exe GTA5.exe", "ahk_exe ragemp_v.exe", "ahk_exe RAGE Multiplayer.exe", "ahk_exe RAGEMP.exe", "ahk_exe GTA5_Enhanced.exe", "ahk_exe FiveM.exe"] {
-        if WinExist(exe) {
-            try {
-                WinActivate(exe)
-                if WinWaitActive(exe, "", 1.5)
-                    return true
-            }
-        }
-    }
-    for title in ["Grand Theft Auto V", "Grand Theft Auto V Enhanced", "RAGE Multiplayer", "FiveM"] {
-        if WinExist(title) {
-            try {
-                WinActivate(title)
-                if WinWaitActive(title, "", 1.5)
-                    return true
-            }
-        }
-    }
-    return false
 }
 
 ; ============================================================
@@ -125,10 +99,6 @@ SafeFloat(val, def := 0.0) {
         return Float(val)
     catch
         return def
-}
-
-DarkMode(ctrl) {
-    try DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "DarkMode_Explorer", "Ptr", 0)
 }
 
 SetStatus(msg, color := "") {
@@ -285,18 +255,16 @@ ToggleBot(*) {
 
     ReadGuiValues()
 
-    gameOk := TryActivateGame()
-    if (!gameOk) {
+    if !TryActivateGame() {
         SetStatus("⚠ Игра не найдена — откройте игру и повторите E", CLR_RED)
         try SoundBeep(300, 200)
         return
     }
 
-    ; Дождаться, пока игрок отпустит физическую E/У
-    while GetKeyState("e", "P")
+    ; Ждём отпускания физической E/У (по скан-коду, как и эмулируем)
+    while GetKeyState(E_SCAN, "P")
         Sleep(20)
 
-    ; Дать игре 200 мс на стабилизацию фокуса
     Sleep(200)
 
     running         := true
@@ -335,7 +303,6 @@ BotLoop() {
         if (!running)
             break
 
-        ; Эмулируем физическую E/У — скан-код, не зависит от раскладки
         Send("{" E_SCAN " down}")
         SleepChunks(Round(g_HoldTime * 1000))
         Send("{" E_SCAN " up}")
