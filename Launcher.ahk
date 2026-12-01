@@ -174,7 +174,7 @@ FindSection(sections, allowDefault, keys*) {
 ;  Проверка обновлений
 ; ============================================================
 CheckAllUpdates(silent := false) {
-    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen
+    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen, MyGui
 
     if g_UpdateCenterOpen
         return
@@ -220,7 +220,8 @@ CheckAllUpdates(silent := false) {
         msg := "Обновлений нет.`n`nДиагностика:`n"
         for v in dbg
             msg .= v "`n"
-        MsgBox(msg, "Проверка обновлений", "Iconi")
+        ; ✅ Owner → MsgBox поверх лаунчера
+        MsgBox(msg, "Проверка обновлений", "Iconi Owner" MyGui.Hwnd)
     }
 }
 
@@ -330,11 +331,13 @@ UpdateWork(u, uGui, *) {
     try {
         DownloadWork(u)
         g_UpdateCenterOpen := false
-        MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi")
+        ; ✅ Owner uGui → поверх центра обновлений и лаунчера
+        MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi Owner" uGui.Hwnd)
         uGui.Destroy()
         RebuildLauncher()
     } catch as e {
-        MsgBox("Ошибка обновления " u.name ":`n" e.Message, "Ошибка", "Iconx")
+        ; ✅ Owner uGui → поверх центра обновлений
+        MsgBox("Ошибка обновления " u.name ":`n" e.Message, "Ошибка", "Iconx Owner" uGui.Hwnd)
     }
 }
 
@@ -351,9 +354,11 @@ UpdateAllWorks(updates, uGui, *) {
         }
     }
     if (fail = 0)
-        MsgBox("Все " ok " работ успешно обновлены!", "Успех", "Iconi")
+        ; ✅ Owner uGui
+        MsgBox("Все " ok " работ успешно обновлены!", "Успех", "Iconi Owner" uGui.Hwnd)
     else
-        MsgBox(ok " обновлено, " fail " с ошибкой:`n`n" failList, "Внимание", "Icon!")
+        ; ✅ Owner uGui
+        MsgBox(ok " обновлено, " fail " с ошибкой:`n`n" failList, "Внимание", "Icon! Owner" uGui.Hwnd)
     g_UpdateCenterOpen := false
     uGui.Destroy()
     RebuildLauncher()
@@ -380,7 +385,8 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         if (bgUrl != "")
             try DownloadFile(bgUrl, A_ScriptDir "\bg.png")
     } catch as e {
-        MsgBox("Ошибка: " e.Message, "Ошибка", "Iconx")
+        ; ✅ Owner pGui
+        MsgBox("Ошибка: " e.Message, "Ошибка", "Iconx Owner" pGui.Hwnd)
         pGui.Destroy()
         return
     }
@@ -753,7 +759,9 @@ ShowWorkMenu(work, *) {
 }
 
 DeleteWork(work, *) {
-    if (MsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon?") = "Yes")
+    global MyGui
+    ; ✅ Owner MyGui → поверх лаунчера
+    if (MsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon? Owner" MyGui.Hwnd) = "Yes")
         try FileDelete(work.path)
     RebuildLauncher()
 }
