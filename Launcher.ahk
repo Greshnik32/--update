@@ -265,7 +265,7 @@ BuildLauncher() {
     logToggle.OnEvent("Click", (*) => ToggleLog())
 
     g_LogEdit := MyGui.Add("Edit", Format("x25 y{} w570 h100 -E0x200 Background{} c{} ReadOnly", yBottom + 50, CLR_BG, CLR_TEXT), "")
-    g_LogEdit.SetFont("s9 Consolas")
+    g_LogEdit.SetFont("s9", "Consolas")
     g_LogEdit.Visible := false
 
     StatusText := MyGui.Add("Text", Format("x25 y{} w570 h18 Background{} c{}", yBottom + 50, CLR_BG, CLR_TEXT_DIM), "Готов · Найдено: " works.Length)
