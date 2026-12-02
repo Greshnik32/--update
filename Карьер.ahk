@@ -8,7 +8,7 @@
 ; @name: Карьер
 ; @window: ⛏️ Карьер
 ; @desc: E старт/стоп · бот жмёт E/У · F10 скрыть · F2 выход
-; @version: 2.1.1
+; @version: 2.2.1
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
