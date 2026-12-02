@@ -11,7 +11,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.0.1"
+global LAUNCHER_VERSION := "2.0.1" 
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -77,7 +77,6 @@ EnsureBgImage() {
     bgNewPath := A_ScriptDir "\bg.png.new"
     bgJpg     := A_ScriptDir "\bg.jpg"
 
-    ; ✅ Если остался .new от прошлого неудачного апдейта — применяем
     if FileExist(bgNewPath) {
         try {
             FileDelete(bgPath)
@@ -85,7 +84,6 @@ EnsureBgImage() {
         }
     }
 
-    ; ✅ Если bg.png вообще нет — скачиваем
     if !FileExist(bgPath) && !FileExist(bgJpg) {
         url := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png"
         try DownloadFile(url, bgPath)
@@ -93,7 +91,7 @@ EnsureBgImage() {
 }
 
 ; ============================================================
-;  Сетевые хелперы
+;  Сетевые хелперы и сравнение версий
 ; ============================================================
 FetchUpdate(url) {
     try {
@@ -131,6 +129,30 @@ DownloadFile(url, destPath) {
     f := FileOpen(destPath, "w", "CP0")
     f.RawWrite(buf, length)
     f.Close()
+}
+
+; ✅ Новая функция правильного сравнения версий (2.0.1 > 2.0)
+CompareVersions(v1, v2) {
+    if (v1 = v2)
+        return 0
+    
+    p1 := StrSplit(v1, ".")
+    p2 := StrSplit(v2, ".")
+    maxLen := Max(p1.Length, p2.Length)
+    
+    Loop maxLen {
+        str1 := (A_Index <= p1.Length) ? RegExReplace(p1[A_Index], "\D", "") : "0"
+        str2 := (A_Index <= p2.Length) ? RegExReplace(p2[A_Index], "\D", "") : "0"
+        
+        n1 := (str1 = "") ? 0 : Integer(str1)
+        n2 := (str2 = "") ? 0 : Integer(str2)
+        
+        if (n1 < n2)
+            return -1
+        if (n1 > n2)
+            return 1
+    }
+    return 0
 }
 
 ParseUpdateFile(text) {
@@ -208,7 +230,8 @@ CheckAllUpdates(silent := false) {
     lSect := FindSection(lSections, true, "Launcher", "Лаунчер", "NOVA RP Лаунчер")
     if IsObject(lSect) {
         dbg.Push(Format("Лаунчер: текущая v{}, найдена v{}", LAUNCHER_VERSION, lSect.version))
-        if (lSect.version != "" && lSect.url != "" && lSect.version != LAUNCHER_VERSION)
+        ; ✅ Используем CompareVersions вместо != (обновляем только если сервер новее)
+        if (lSect.version != "" && lSect.url != "" && CompareVersions(LAUNCHER_VERSION, lSect.version) < 0)
             launcherUpd := {type: "launcher", name: "NOVA RP Лаунчер", old: LAUNCHER_VERSION,
                             new: lSect.version, url: lSect.url, bgurl: lSect.bgurl, log: lSect.log}
     } else {
@@ -226,7 +249,8 @@ CheckAllUpdates(silent := false) {
 
         if IsObject(wSect) {
             dbg.Push(Format("{}: текущая v{}, найдена v{}", work.name, work.version, wSect.version))
-            if (wSect.version != "" && wSect.url != "" && wSect.version != work.version)
+            ; ✅ То же самое для работ
+            if (wSect.version != "" && wSect.url != "" && CompareVersions(work.version, wSect.version) < 0)
                 updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version,
                               url: wSect.url, log: wSect.log, path: work.path, icon: work.icon})
         } else {
@@ -380,9 +404,6 @@ UpdateAllWorks(updates, uGui, *) {
     RebuildLauncher()
 }
 
-; ============================================================
-;  Обновление лаунчера + bg.png (через .new — обход блокировки)
-; ============================================================
 UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen
 
@@ -402,7 +423,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 Background{} c{}", CLR_BG, CLR_GOLD), 0)
     pGui.Show("w330 h80 Center")
 
-    ; --- Лаунчер ---
     try {
         DownloadFile(dlUrl, tempFile)
         pBar.Value := 50
@@ -412,8 +432,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         return
     }
 
-    ; --- bg.png ---
-    ; ✅ Скачиваем в .new, а не поверх старого — Picture-контрол держит bg.png открытым
     if (bgUrl != "") {
         try FileDelete(bgNewPath)
         Loop 2 {
@@ -429,7 +447,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     pBar.Value := 100
     pGui.Destroy()
 
-    ; --- Бэкап старого лаунчера ---
     if FileExist(targetPath) && DirExist(LauncherBackupDir) {
         bakName := "Launcher_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext ".bak"
         try FileCopy(targetPath, LauncherBackupDir "\" bakName)
@@ -444,14 +461,12 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         }
     }
 
-    ; --- Скрипт-апдейтер: подмена файлов после выхода старого лаунчера ---
     updater := A_Temp "\nova_updater.ahk"
     q := Chr(34)
 
     updCode := "#Requires AutoHotkey v2.0`n"
         . "#SingleInstance Force`n"
         . "Sleep(1500)`n"
-        ; Лаунчер
         . "Loop 10 {`n"
         . "    if !FileExist(" q targetPath q ")`n"
         . "        break`n"
@@ -460,7 +475,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         . "}`n"
         . "FileMove(" q tempFile q ", " q targetPath q ")`n"
 
-    ; bg.png — подменяем ТОЛЬКО если успешно скачали .new
     if hasBgUpdate {
         updCode .= "if FileExist(" q bgNewPath q ") {`n"
             . "    Loop 10 {`n"
