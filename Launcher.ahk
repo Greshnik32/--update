@@ -11,7 +11,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.0"
+global LAUNCHER_VERSION := "2.0.1"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -29,6 +29,7 @@ if !DirExist(LauncherBackupDir)
     DirCreate(LauncherBackupDir)
 
 EnsureCommonLib()
+EnsureBgImage()
 
 global MyGui := "", StatusText := "", HeaderStatus := ""
 global g_WorkCtrls       := []
@@ -60,7 +61,7 @@ SetTimer(WatchWorksFolder, 2000)
 SetTimer(() => CheckAllUpdates(true), -4000)
 
 ; ============================================================
-;  Автозагрузка общих библиотек
+;  Автозагрузка ресурсов при старте
 ; ============================================================
 EnsureCommonLib() {
     global WorksDir
@@ -68,6 +69,26 @@ EnsureCommonLib() {
     if !FileExist(commonPath) {
         url := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Common.ahk"
         try DownloadFile(url, commonPath)
+    }
+}
+
+EnsureBgImage() {
+    bgPath    := A_ScriptDir "\bg.png"
+    bgNewPath := A_ScriptDir "\bg.png.new"
+    bgJpg     := A_ScriptDir "\bg.jpg"
+
+    ; ✅ Если остался .new от прошлого неудачного апдейта — применяем
+    if FileExist(bgNewPath) {
+        try {
+            FileDelete(bgPath)
+            FileMove(bgNewPath, bgPath)
+        }
+    }
+
+    ; ✅ Если bg.png вообще нет — скачиваем
+    if !FileExist(bgPath) && !FileExist(bgJpg) {
+        url := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png"
+        try DownloadFile(url, bgPath)
     }
 }
 
@@ -220,7 +241,6 @@ CheckAllUpdates(silent := false) {
         msg := "Обновлений нет.`n`nДиагностика:`n"
         for v in dbg
             msg .= v "`n"
-        ; ✅ Owner → MsgBox поверх лаунчера
         MsgBox(msg, "Проверка обновлений", "Iconi Owner" MyGui.Hwnd)
     }
 }
@@ -331,12 +351,10 @@ UpdateWork(u, uGui, *) {
     try {
         DownloadWork(u)
         g_UpdateCenterOpen := false
-        ; ✅ Owner uGui → поверх центра обновлений и лаунчера
         MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi Owner" uGui.Hwnd)
         uGui.Destroy()
         RebuildLauncher()
     } catch as e {
-        ; ✅ Owner uGui → поверх центра обновлений
         MsgBox("Ошибка обновления " u.name ":`n" e.Message, "Ошибка", "Iconx Owner" uGui.Hwnd)
     }
 }
@@ -354,16 +372,17 @@ UpdateAllWorks(updates, uGui, *) {
         }
     }
     if (fail = 0)
-        ; ✅ Owner uGui
         MsgBox("Все " ok " работ успешно обновлены!", "Успех", "Iconi Owner" uGui.Hwnd)
     else
-        ; ✅ Owner uGui
         MsgBox(ok " обновлено, " fail " с ошибкой:`n`n" failList, "Внимание", "Icon! Owner" uGui.Hwnd)
     g_UpdateCenterOpen := false
     uGui.Destroy()
     RebuildLauncher()
 }
 
+; ============================================================
+;  Обновление лаунчера + bg.png (через .new — обход блокировки)
+; ============================================================
 UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen
 
@@ -372,6 +391,10 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     SplitPath(targetPath, , , &ext, &name_no_ext)
     tempFile := A_Temp "\" name_no_ext "_update." ext
 
+    bgPath    := A_ScriptDir "\bg.png"
+    bgNewPath := A_ScriptDir "\bg.png.new"
+    hasBgUpdate := false
+
     pGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Загрузка лаунчера...")
     pGui.BackColor := CLR_BG
     pGui.SetFont("s10", "Segoe UI")
@@ -379,19 +402,34 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 Background{} c{}", CLR_BG, CLR_GOLD), 0)
     pGui.Show("w330 h80 Center")
 
+    ; --- Лаунчер ---
     try {
         DownloadFile(dlUrl, tempFile)
-        pBar.Value := 100
-        if (bgUrl != "")
-            try DownloadFile(bgUrl, A_ScriptDir "\bg.png")
+        pBar.Value := 50
     } catch as e {
-        ; ✅ Owner pGui
-        MsgBox("Ошибка: " e.Message, "Ошибка", "Iconx Owner" pGui.Hwnd)
+        MsgBox("Ошибка загрузки лаунчера:`n" e.Message, "Ошибка", "Iconx Owner" pGui.Hwnd)
         pGui.Destroy()
         return
     }
+
+    ; --- bg.png ---
+    ; ✅ Скачиваем в .new, а не поверх старого — Picture-контрол держит bg.png открытым
+    if (bgUrl != "") {
+        try FileDelete(bgNewPath)
+        Loop 2 {
+            try {
+                DownloadFile(bgUrl, bgNewPath)
+                hasBgUpdate := true
+                break
+            } catch {
+                Sleep(500)
+            }
+        }
+    }
+    pBar.Value := 100
     pGui.Destroy()
 
+    ; --- Бэкап старого лаунчера ---
     if FileExist(targetPath) && DirExist(LauncherBackupDir) {
         bakName := "Launcher_" FormatTime(A_Now, "yyyyMMdd_HHmmss") "." ext ".bak"
         try FileCopy(targetPath, LauncherBackupDir "\" bakName)
@@ -406,14 +444,36 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
         }
     }
 
+    ; --- Скрипт-апдейтер: подмена файлов после выхода старого лаунчера ---
     updater := A_Temp "\nova_updater.ahk"
     q := Chr(34)
+
     updCode := "#Requires AutoHotkey v2.0`n"
         . "#SingleInstance Force`n"
         . "Sleep(1500)`n"
-        . "try FileDelete(" q targetPath q ")`n"
+        ; Лаунчер
+        . "Loop 10 {`n"
+        . "    if !FileExist(" q targetPath q ")`n"
+        . "        break`n"
+        . "    try FileDelete(" q targetPath q ")`n"
+        . "    Sleep(300)`n"
+        . "}`n"
         . "FileMove(" q tempFile q ", " q targetPath q ")`n"
-        . "Run(" q targetPath q ")`n"
+
+    ; bg.png — подменяем ТОЛЬКО если успешно скачали .new
+    if hasBgUpdate {
+        updCode .= "if FileExist(" q bgNewPath q ") {`n"
+            . "    Loop 10 {`n"
+            . "        if !FileExist(" q bgPath q ")`n"
+            . "            break`n"
+            . "        try FileDelete(" q bgPath q ")`n"
+            . "        Sleep(300)`n"
+            . "    }`n"
+            . "    try FileMove(" q bgNewPath q ", " q bgPath q ")`n"
+            . "}`n"
+    }
+
+    updCode .= "Run(" q targetPath q ")`n"
         . "FileDelete(A_ScriptFullPath)`n"
         . "ExitApp()`n"
 
@@ -760,7 +820,6 @@ ShowWorkMenu(work, *) {
 
 DeleteWork(work, *) {
     global MyGui
-    ; ✅ Owner MyGui → поверх лаунчера
     if (MsgBox("Удалить файл «" work.name "»?", "Подтверждение", "YesNo Icon? Owner" MyGui.Hwnd) = "Yes")
         try FileDelete(work.path)
     RebuildLauncher()
