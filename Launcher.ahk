@@ -99,7 +99,6 @@ ShowToast(title, text, type := "info") {
     
     tGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20", "Toast") ; E0x20 = Click-through
     tGui.BackColor := CLR_CARD
-    tGui.SetFont("s10", FONT_MAIN)
     
     color := (type = "error") ? CLR_RED : (type = "success" ? CLR_GREEN : CLR_GOLD)
     
@@ -783,7 +782,8 @@ ShowSettingsGui(*) {
     st1 := sGui.Add("Text", Format("x15 y15 w320 h22 Background{} c{}", CLR_BG, CLR_GOLD), "⚙️ Настройки лаунчера")
     st1.SetFont("s12 Bold")
 
-    sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{}", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir, "+Wrap")
+    ; ✅ ИСПРАВЛЕНО: +Wrap теперь внутри Format, больше нет 4-го параметра
+    sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{} +Wrap", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir)
 
     logBtn := sGui.Add("Text", Format("x15 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "📂 Открыть логи")
     logBtn.OnEvent("Click", (*) => Run('notepad.exe "' . LogFile . '"'))
