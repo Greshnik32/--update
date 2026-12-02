@@ -1,5 +1,5 @@
 [Launcher]
-Version=2.3.0
+Version=2.4.0
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
 BgUrl=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png
 Changelog=Добавлена авто-установка новых работ, Добавлена новая работа Рыбалка.
