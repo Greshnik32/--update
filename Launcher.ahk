@@ -22,7 +22,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.3.0"
+global LAUNCHER_VERSION := "2.4.0"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -79,7 +79,7 @@ SetTimer(UpdateRunningDots, 1000)
 SetTimer(PulseTick, 120)
 SetTimer(HoverTick, 60)
 SetTimer(WatchWorksFolder, 2000)
-SetTimer(() => CheckAllUpdates(true), -2000)
+SetTimer(() => CheckAllUpdates(true), -4000)
 
 ; ============================================================
 ;  Утилиты UI
@@ -227,13 +227,13 @@ ParseUpdateFile(text) {
             continue
         if RegExMatch(line, "^\[(.+)\]$", &m) {
             current := Trim(m[1])
-            sections[current] := {version: "", url: "", bgurl: "", log: ""}
+            sections[current] := {version: "", url: "", bgurl: "", log: "", del: false}
             hasSections := true
             continue
         }
         if !hasSections {
             if !sections.Has("Default")
-                sections["Default"] := {version: "", url: "", bgurl: "", log: ""}
+                sections["Default"] := {version: "", url: "", bgurl: "", log: "", del: false}
             current := "Default"
         }
         if (current = "")
@@ -246,6 +246,8 @@ ParseUpdateFile(text) {
             sections[current].bgurl := Trim(m[1])
         else if RegExMatch(line, "i)^Changelog=(.+)$", &m)
             sections[current].log := Trim(m[1])
+        else if RegExMatch(line, "i)^Delete=(\d+)$", &m)
+            sections[current].del := (Integer(m[1]) = 1)
     }
     return sections
 }
@@ -267,10 +269,10 @@ FindSection(sections, allowDefault, keys*) {
 }
 
 ; ============================================================
-;  Проверка обновлений (с авто-обнаружением НОВЫХ работ)
+;  Проверка обновлений (обнаружение новых + удаление помеченных)
 ; ============================================================
 CheckAllUpdates(silent := false) {
-    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen, MyGui, g_SpinnerActive, UpdBtn, WorksDir
+    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen, MyGui, g_SpinnerActive, UpdBtn, WorksDir, BackupDir
 
     if g_UpdateCenterOpen
         return
@@ -282,6 +284,7 @@ CheckAllUpdates(silent := false) {
     launcherUpd := false
     dbg := []
     needRebuild := false
+    toDelete := []
 
     lSections := ParseUpdateFile(FetchUpdate(LAUNCHER_UPDATE_URL))
     lSect := FindSection(lSections, true, "Launcher", "Лаунчер", "NOVA RP Лаунчер")
@@ -292,7 +295,7 @@ CheckAllUpdates(silent := false) {
                             new: lSect.version, url: lSect.url, bgurl: lSect.bgurl, log: lSect.log}
     }
 
-    ; ---- ОБНОВЛЕНИЕ УЖЕ УСТАНОВЛЕННЫХ РАБОТ ----
+    ; ---- ПРОВЕРКА УСТАНОВЛЕННЫХ РАБОТ: ОБНОВЛЕНИЕ / УДАЛЕНИЕ ----
     for entry in g_WorkCtrls {
         work := entry.work
         if !(work.HasProp("update_url") && work.update_url != "" && work.HasProp("version") && work.version != "")
@@ -302,32 +305,58 @@ CheckAllUpdates(silent := false) {
         SplitPath(work.path, , , , &basename)
         wSect := FindSection(wSections, false, basename, work.name)
 
-        if IsObject(wSect) {
-            dbg.Push(Format("{}: текущая v{}, найдена v{}", work.name, work.version, wSect.version))
-            if (wSect.version != "" && wSect.url != "" && CompareVersions(work.version, wSect.version) < 0) {
-                updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version,
-                              url: wSect.url, log: wSect.log, path: work.path, icon: work.icon})
+        if !IsObject(wSect)
+            continue
 
-                if !(work.HasProp("hasUpdate") && work.hasUpdate) {
-                    work.hasUpdate := true
-                    needRebuild := true
-                }
-            } else {
-                if (work.HasProp("hasUpdate") && work.hasUpdate) {
-                    work.hasUpdate := false
-                    needRebuild := true
-                }
+        ; --- Помечена на удаление: ставим в очередь, к обновлению не допускаем ---
+        if wSect.del {
+            dbg.Push(Format("{}: помечена на удаление (Delete=1)", work.name))
+            toDelete.Push({work: work, basename: basename})
+            continue
+        }
+
+        ; --- Иначе стандартная проверка версии ---
+        dbg.Push(Format("{}: текущая v{}, найдена v{}", work.name, work.version, wSect.version))
+        if (wSect.version != "" && wSect.url != "" && CompareVersions(work.version, wSect.version) < 0) {
+            updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version,
+                          url: wSect.url, log: wSect.log, path: work.path, icon: work.icon})
+            if !(work.HasProp("hasUpdate") && work.hasUpdate) {
+                work.hasUpdate := true
+                needRebuild := true
+            }
+        } else {
+            if (work.HasProp("hasUpdate") && work.hasUpdate) {
+                work.hasUpdate := false
+                needRebuild := true
             }
         }
     }
 
-    ; ---- НОВЫЕ РАБОТЫ, КОТОРЫХ ЕЩЁ НЕТ В works\ ----
+    ; ---- ВЫПОЛНЕНИЕ УДАЛЕНИЙ (с бэкапом в works\backup) ----
+    deletedCount := 0
+    for item in toDelete {
+        try {
+            bakName := item.basename "_deleted_" FormatTime(A_Now, "yyyyMMdd_HHmmss") ".ahk"
+            if FileExist(item.work.path)
+                try FileCopy(item.work.path, BackupDir "\" bakName)
+            try FileDelete(item.work.path)
+            LogMsg("Удалена работа: " item.work.name " (бэкап: " bakName ")")
+            deletedCount++
+            needRebuild := true
+        } catch as e {
+            LogMsg("Ошибка удаления " item.work.name ": " e.Message)
+        }
+    }
+
+    ; ---- НОВЫЕ РАБОТЫ, КОТОРЫХ ЕЩЁ НЕТ В works\ (Delete=1 — пропускаем) ----
     for secName, sect in lSections {
         low := StrLower(secName)
         if (low = "launcher" || low = "лаунчер" || low = "default" || low = "nova rp лаунчер")
             continue
         if !IsObject(sect) || sect.version = "" || sect.url = ""
             continue
+        if sect.del
+            continue  ; помечена на удаление — не устанавливаем ни новым, ни старым
 
         isInstalled := false
         for entry in g_WorkCtrls {
@@ -354,10 +383,14 @@ CheckAllUpdates(silent := false) {
     if needRebuild
         RebuildLauncher()
 
+    if (deletedCount > 0) {
+        ShowToast("Удалено", Format("Работ удалено: {}", deletedCount), "info")
+    }
+
     if (launcherUpd || updates.Length > 0) {
         g_UpdateCenterOpen := true
         ShowUpdatesCenter(launcherUpd, updates)
-    } else if (!silent) {
+    } else if (!silent && deletedCount = 0) {
         ShowToast("Обновления", "У вас установлена последняя версия!", "info")
     }
 }
