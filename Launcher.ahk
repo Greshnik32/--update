@@ -11,7 +11,6 @@ if !A_IsAdmin {
         Run('*RunAs "' A_ScriptFullPath '"')
         ExitApp()
     } catch {
-        ; Если пользователь отказал в UAC, продолжаем без админа
     }
 }
 
@@ -23,7 +22,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.0.2"
+global LAUNCHER_VERSION := "2.1.2"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -41,7 +40,6 @@ if !DirExist(BackupDir)
 if !DirExist(LauncherBackupDir)
     DirCreate(LauncherBackupDir)
 
-; Логирование запуска
 LogMsg("=== Лаунчер запущен (v" LAUNCHER_VERSION ") ===")
 LogMsg("ОС: " A_OSVersion " | Права админа: " (A_IsAdmin ? "Да" : "Нет"))
 
@@ -275,7 +273,6 @@ CheckAllUpdates(silent := false) {
                 updates.Push({type: "work", name: work.name, old: work.version, new: wSect.version,
                               url: wSect.url, log: wSect.log, path: work.path, icon: work.icon})
                 
-                ; Помечаем карточку, что есть обновление
                 if !(work.HasProp("hasUpdate") && work.hasUpdate) {
                     work.hasUpdate := true
                     needRebuild := true
@@ -629,12 +626,11 @@ BuildLauncher() {
             dotTxt.OnEvent("Click", LaunchWork.Bind(work))
             dotTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
-            ; ✅ Кнопка обновления на карточке
+            ; Кнопка обновления на карточке
             if (work.HasProp("hasUpdate") && work.hasUpdate) {
                 uBtn := MyGui.Add("Text", Format("x490 y{} w60 h24 +0x200 +0x100 Center Background{} c{}", y + 22, CLR_GREEN, CLR_BG), "⬇️ Обн.")
                 uBtn.SetFont("s8 Bold", "Segoe UI")
                 uBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
-                ; Можно добавить uBtn в g_WorkCtrls для изменения цвета при наведении, если нужно.
             }
 
             g_WorkCtrls.Push({
@@ -675,14 +671,19 @@ BuildLauncher() {
         socY += 45
     }
 
-    ; Статус и путь снизу
-    StatusText := MyGui.Add("Text", Format("x30 y{} w560 h18 BackgroundTrans", y + 48), "Готов · Найдено работ: " works.Length)
+    ; ✅ Красивая надпись Автора (справа внизу)
+    authorY := socY + 30
+    authorTxt := MyGui.Add("Text", Format("x630 y{} w250 h40 +0x200 +0x100 Center Background{} c{}", authorY, CLR_CARD, CLR_GOLD), "Автор: GRESHNIK32")
+    authorTxt.SetFont("s11 Bold Italic", "Segoe UI")
+
+    ; ✅ Исправленный статус и путь снизу (добавлен фон, чтобы текст не сливался с картинкой)
+    StatusText := MyGui.Add("Text", Format("x30 y{} w400 h20 Background{} c{}", y + 48, CLR_CARD, CLR_TEXT_DIM), "Готов · Найдено работ: " works.Length)
     StatusText.SetFont("s9 c" CLR_TEXT_DIM, "Segoe UI")
 
-    pathTxt := MyGui.Add("Text", Format("x30 y{} w560 h16 BackgroundTrans", y + 72), "📁  " WorksDir)
+    pathTxt := MyGui.Add("Text", Format("x30 y{} w400 h16 Background{} c{}", y + 74, CLR_CARD, CLR_TEXT_DIM), "📁  " WorksDir)
     pathTxt.SetFont("s8 c" CLR_TEXT_DIM, "Segoe UI")
 
-    MyGui.Add("Text", Format("x0 y{} w950 h3 Background{}", y + 96, CLR_GOLD), "")
+    MyGui.Add("Text", Format("x0 y{} w950 h3 Background{}", y + 100, CLR_GOLD), "")
 
     MyGui.OnEvent("Close", (*) => SaveWinPos())
     MyGui.OnEvent("Escape", (*) => MyGui.Hide())
@@ -698,7 +699,6 @@ BuildLauncher() {
     UpdateRunningDots()
 }
 
-; ✅ ВОССТАНОВЛЕННАЯ ФУНКЦИЯ
 SetHeaderStatus(text, color := "") {
     global HeaderStatus, CLR_GREEN
     if !IsObject(HeaderStatus)
@@ -717,11 +717,9 @@ RunLink(url, *) {
 OnMessage(0x0020, WM_SETCURSOR)
 WM_SETCURSOR(wParam, lParam, msg, hwnd) {
     global g_WorkCtrls, MyGui
-    ; Проверяем, находится ли курсор над нашими кликабельными элементами
     ctrlHwnd := wParam
     isHand := false
     
-    ; Проверяем карточки работ
     for e in g_WorkCtrls {
         if (ctrlHwnd = e.card.Hwnd || ctrlHwnd = e.iconBox.Hwnd || ctrlHwnd = e.nameTxt.Hwnd || ctrlHwnd = e.descTxt.Hwnd || ctrlHwnd = e.dotTxt.Hwnd) {
             isHand := true
@@ -730,7 +728,6 @@ WM_SETCURSOR(wParam, lParam, msg, hwnd) {
     }
     
     if (isHand) {
-        ; 32649 = IDC_HAND (рука)
         DllCall("SetCursor", "Ptr", DllCall("LoadCursor", "Ptr", 0, "Ptr", 32649, "Ptr"))
         return 1
     }
@@ -764,7 +761,7 @@ HoverTick(*) {
     }
 
     if (newHover >= 1) {
-        SetCardBg(g_WorkCtrls[newHover], CLR_CARD_HOV, "3A2E14", CLR_GOLD) ; Подсветка иконки
+        SetCardBg(g_WorkCtrls[newHover], CLR_CARD_HOV, "3A2E14", CLR_GOLD)
     }
 
     lastHover := newHover
