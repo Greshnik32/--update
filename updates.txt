@@ -1,8 +1,8 @@
 [Launcher]
-Version=2.1.2
+Version=2.2.0
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
 BgUrl=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png
-Changelog=Добавлены скругленные углы, расширен интерфейс, кнопки соцсетей, анимация наведения, кастомный курсор, автозапуск от админа и логирование.
+Changelog=Добавлены плавные анимации, красивые Toast-уведомления, Acrylic-эффект (Blur), индикатор загрузки и меню настроек.
 
 [Карьер]
 Version=2.0
