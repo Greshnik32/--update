@@ -8,7 +8,7 @@
 ; @name: Рыбалка
 ; @window: 🎣 Рыбалка
 ; @desc: E старт/стоп · бот зажимает E/У 6 сек · F10 скрыть · F2 выход
-; @version: 2.0
+; @version: 2.2.1
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
@@ -146,13 +146,25 @@ BuildGui() {
     MyGui.MarginY := 15
     MyGui.SetFont("s10", "Segoe UI")
 
+    ; --- Программный баннер (GDI+) с fallback ---
+    bannerBmp := DrawBannerBitmap(580, 72, "0a0f12", "141c24", "E8B339")
+    bannerOk := false
+    if (bannerBmp) {
+        try {
+            MyGui.Add("Picture", "x0 y0 w580 h72", "HBITMAP:*" . bannerBmp)
+            bannerOk := true
+        }
+    }
+    if (!bannerOk)
+        MyGui.Add("Text", Format("x0 y0 w580 h72 Background{}", CLR_BG), "")
+
     MyGui.Add("Text", Format("x-15 y-15 w620 h3 Background{}", CLR_GOLD), "")
 
-    title := MyGui.Add("Text", Format("x15 y10 w250 h30 Background{} c{}", CLR_BG, CLR_GOLD), "🎣 Рыбалка")
-    title.SetFont("s16 Bold", "Segoe UI")
+    title := MyGui.Add("Text", "x15 y10 w250 h30 BackgroundTrans", "🎣 Рыбалка")
+    title.SetFont(Format("s16 Bold c{}", CLR_GOLD), "Segoe UI")
 
-    sub := MyGui.Add("Text", Format("x20 y42 w300 h20 Background{} c{}", CLR_BG, CLR_TEXT_DIM), "АВТОМАТИЗАЦИЯ РЫБАЛКИ")
-    sub.SetFont("s8 Bold", "Segoe UI")
+    sub := MyGui.Add("Text", "x20 y42 w300 h20 BackgroundTrans", "АВТОМАТИЗАЦИЯ РЫБАЛКИ")
+    sub.SetFont(Format("s8 Bold c{}", CLR_TEXT_DIM), "Segoe UI")
 
     AdminBadge := MyGui.Add("Text", Format("x400 y15 w165 h22 +0x200 Center Background{}", CLR_CARD), "")
     AdminBadge.SetFont("s8 Bold", "Segoe UI")
@@ -164,28 +176,28 @@ BuildGui() {
         AdminBadge.Value := "⚠ БЕЗ АДМИНА"
     }
 
-    MyGui.Add("Text", Format("x15 y75 w550 h105 Background{}", CLR_CARD), "")
+    MyGui.Add("Text", Format("x15 y85 w550 h105 Background{}", CLR_CARD), "")
 
-    MyGui.Add("Text", Format("x30 y90 w220 Background{} c{}", CLR_CARD, CLR_TEXT), "Время зажатия клавиши (сек):")
-    EditHold := MyGui.Add("Edit", Format("x260 y87 w80 h26 Center Background{} c{} -E0x200", CLR_BG, CLR_TEXT), Format("{:.2f}", g_HoldTime))
+    MyGui.Add("Text", Format("x30 y100 w220 Background{} c{}", CLR_CARD, CLR_TEXT), "Время зажатия клавиши (сек):")
+    EditHold := MyGui.Add("Edit", Format("x260 y97 w80 h26 Center Background{} c{} -E0x200", CLR_BG, CLR_TEXT), Format("{:.2f}", g_HoldTime))
 
-    MyGui.Add("Text", Format("x30 y125 w220 Background{} c{}", CLR_CARD, CLR_TEXT), "Пауза ПОСЛЕ — между забросами (сек):")
-    EditHit := MyGui.Add("Edit", Format("x260 y122 w80 h26 Center Background{} c{} -E0x200", CLR_BG, CLR_TEXT), Format("{:.2f}", g_HitTime))
+    MyGui.Add("Text", Format("x30 y135 w220 Background{} c{}", CLR_CARD, CLR_TEXT), "Пауза ПОСЛЕ — между забросами (сек):")
+    EditHit := MyGui.Add("Edit", Format("x260 y132 w80 h26 Center Background{} c{} -E0x200", CLR_BG, CLR_TEXT), Format("{:.2f}", g_HitTime))
 
     DarkMode(EditHold)
     DarkMode(EditHit)
 
-    MyGui.Add("Text", Format("x15 y190 w550 h85 Background{}", CLR_CARD), "")
+    MyGui.Add("Text", Format("x15 y200 w550 h85 Background{}", CLR_CARD), "")
 
-    MyGui.Add("Text", Format("x30 y205 w160 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Забросов за сессию:")
-    StatsCyclesText := MyGui.Add("Text", Format("x200 y205 w150 Background{} c{}", CLR_CARD, CLR_GOLD), "0")
+    MyGui.Add("Text", Format("x30 y215 w160 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Забросов за сессию:")
+    StatsCyclesText := MyGui.Add("Text", Format("x200 y215 w150 Background{} c{}", CLR_CARD, CLR_GOLD), "0")
     StatsCyclesText.SetFont("s11 Bold")
 
-    MyGui.Add("Text", Format("x30 y237 w160 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Время в работе:")
-    StatsTimeText := MyGui.Add("Text", Format("x200 y237 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "00:00")
+    MyGui.Add("Text", Format("x30 y247 w160 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Время в работе:")
+    StatsTimeText := MyGui.Add("Text", Format("x200 y247 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "00:00")
     StatsTimeText.SetFont("s11 Bold")
 
-    yBtn := 290
+    yBtn := 300
 
     StartBtn := MyGui.Add("Text", Format("x15 y{} w170 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), "▶ Запустить (E)")
     StartBtn.SetFont("s11 Bold", "Segoe UI")
@@ -253,7 +265,6 @@ ToggleBot(*) {
         return
     }
 
-    ; Ждём отпускания физической E/У (по скан-коду, как и эмулируем)
     while GetKeyState(E_SCAN, "P")
         Sleep(20)
 
@@ -380,4 +391,94 @@ LoadSettingsSilent() {
     } catch {
         return false
     }
+}
+
+; ============================================================
+;  Программный баннер (GDI+): градиент + сетка + акцент
+; ============================================================
+DrawBannerBitmap(w, h, colorFrom, colorTo, accentColor) {
+    static ready := false, pToken := 0
+    if !ready {
+        si := Buffer(24, 0)
+        NumPut("UInt", 1, si, 0)                 ; GdiplusVersion = 1
+        if (DllCall("gdiplus\GdiplusStartup", "UPtr*", &pToken, "Ptr", si, "Ptr", 0) != 0)
+            return 0
+        ready := true
+    }
+
+    pBitmap := 0
+    ; PixelFormat32bppRGB = 0x22009 (без альфы — надёжнее для HBITMAP)
+    if (DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", &pBitmap) != 0 || !pBitmap)
+        return 0
+
+    pGfx := 0
+    DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBitmap, "Ptr*", &pGfx)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGfx, "Int", 4)
+
+    ; --- Диагональный градиент (I-версия, integer-координаты) ---
+    pt1 := Buffer(8, 0), pt2 := Buffer(8, 0)
+    NumPut("Int", 0, pt1, 0), NumPut("Int", 0, pt1, 4)
+    NumPut("Int", w, pt2, 0), NumPut("Int", h, pt2, 4)
+    cFrom := 0xFF000000 | Integer("0x" colorFrom)
+    cTo   := 0xFF000000 | Integer("0x" colorTo)
+    pBrush := 0
+    if (DllCall("gdiplus\GdipCreateLineBrushI", "Ptr", pt1, "Ptr", pt2, "UInt", cFrom, "UInt", cTo, "Int", 0, "Ptr*", &pBrush) = 0 && pBrush) {
+        DllCall("gdiplus\GdipFillRectangleI", "Ptr", pGfx, "Ptr", pBrush, "Int", 0, "Int", 0, "Int", w, "Int", h)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBrush)
+    }
+
+    ; --- Сетка 24px ---
+    pGrid := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0x10FFFFFF, "Float", 1.0, "Int", 2, "Ptr*", &pGrid)
+    if pGrid {
+        x := 24
+        while (x < w) {
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pGrid, "Int", x, "Int", 0, "Int", x, "Int", h)
+            x += 24
+        }
+        y := 24
+        while (y < h) {
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pGrid, "Int", 0, "Int", y, "Int", w, "Int", y)
+            y += 24
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pGrid)
+    }
+
+    ; --- Диагональные штрихи справа-сверху ---
+    pDiag := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0x18FFFFFF, "Float", 1.0, "Int", 2, "Ptr*", &pDiag)
+    if pDiag {
+        i := 0
+        while (i < 5) {
+            off := 30 + i * 25
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pDiag, "Int", w - off, "Int", 0, "Int", w, "Int", off)
+            i++
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pDiag)
+    }
+
+    ; --- Акцентная линия снизу ---
+    cAcc := 0xFF000000 | Integer("0x" accentColor)
+    pAcc := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", cAcc, "Float", 2.0, "Int", 2, "Ptr*", &pAcc)
+    if pAcc {
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pAcc, "Int", 0, "Int", h - 2, "Int", w, "Int", h - 2)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pAcc)
+    }
+
+    ; --- Акцентный уголок справа-сверху ---
+    pCorner := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", cAcc, "Float", 2.0, "Int", 2, "Ptr*", &pCorner)
+    if pCorner {
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pCorner, "Int", w - 90, "Int", 1, "Int", w - 1, "Int", 1)
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pCorner, "Int", w - 2, "Int", 1, "Int", w - 2, "Int", 55)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pCorner)
+    }
+
+    hBmp := 0
+    DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBitmap, "Ptr*", &hBmp, "UInt", 0xFF000000)
+
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pGfx)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", pBitmap)
+    return hBmp
 }
