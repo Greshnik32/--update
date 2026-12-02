@@ -1,8 +1,8 @@
 [Launcher]
-Version=2.0
+Version=2.0.1
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Launcher.ahk
 BgUrl=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/bg.png
-Changelog=Добавлено отображение Changelog в центре обновлений, автозагрузка Common.ahk, исправлены мелкие баги, кастомный фон и рамка, Поиск (Search Bar), Лог-панель, Автостарт, Бэкапы при обновлении, Скрытие в трей при запуске игры, Новая иконка запуска.
+Changelog=Исправлено обновление фона
 
 [Карьер]
 Version=2.0
