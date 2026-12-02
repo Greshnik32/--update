@@ -22,7 +22,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.2.0"
+global LAUNCHER_VERSION := "2.2.1"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -90,12 +90,13 @@ LogMsg(msg) {
 }
 
 SetAcrylic(hwnd) {
-    ; 38 = DWMWA_SYSTEMBACKDROP_TYPE, 2 = Acrylic, 3 = Mica
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 38, "Int*", 2, "UInt", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
 }
 
 ShowToast(title, text, type := "info") {
+    global CLR_CARD, CLR_RED, CLR_GREEN, CLR_GOLD, CLR_TEXT, FONT_MAIN
+    
     tGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20", "Toast") ; E0x20 = Click-through
     tGui.BackColor := CLR_CARD
     tGui.SetFont("s10", FONT_MAIN)
@@ -104,17 +105,20 @@ ShowToast(title, text, type := "info") {
     tGui.Add("Text", "x15 y10 w250 c" color " Bold", title)
     tGui.Add("Text", "x15 y35 w250 c" CLR_TEXT, text)
     
-    ; Рамка
     tGui.Add("Text", "x0 y0 w280 h2 Background" color, "")
     
     tGui.Show("w280 h80 NoActivate")
     
-    SysGet(MON, MonitorWorkArea)
-    xPos := MONRight - 300
-    yPos := MONBottom - 100
-    tGui.Move(xPos, yPos)
+    CoordMode("Mouse", "Screen")
+    MonitorGetWorkArea(1, , , &R, &B)
+    tGui.Move(R - 300, B - 100)
     
     SetTimer(() => tGui.Destroy(), -4000)
+}
+
+TryDeleteLog() {
+    global LogFile
+    try FileDelete(LogFile)
 }
 
 ; ============================================================
@@ -268,7 +272,6 @@ CheckAllUpdates(silent := false) {
     if g_UpdateCenterOpen
         return
 
-    ; Запуск спиннера
     g_SpinnerActive := true
     SetTimer(AnimateSpinner, 150)
 
@@ -314,7 +317,6 @@ CheckAllUpdates(silent := false) {
         }
     }
 
-    ; Остановка спиннера
     g_SpinnerActive := false
     SetTimer(AnimateSpinner, 0)
     if IsObject(UpdBtn)
@@ -468,7 +470,7 @@ UpdateAllWorks(updates, uGui, *) {
 }
 
 UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
-    global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen, FONT_MAIN
+    global CLR_BG, CLR_GOLD, CLR_CARD, LauncherBackupDir, g_UpdateCenterOpen, FONT_MAIN
 
     g_UpdateCenterOpen := false
     uGui.Destroy()
@@ -484,7 +486,6 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
     pGui.SetFont("s10", FONT_MAIN)
     pGui.Add("Text", Format("x15 y15 w300 c{} Background{}", CLR_GOLD, CLR_BG), "Скачивание обновления лаунчера...")
     
-    ; ✅ Кастомный прогресс-бар (-Theme)
     pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 -Theme Background{} c{}", CLR_CARD, CLR_GOLD), 0)
     
     pGui.Show("w330 h80 Center")
@@ -612,12 +613,10 @@ BuildLauncher() {
     HeaderStatus := MyGui.Add("Text", "x600 y26 w140 h18 BackgroundTrans", "●  СИСТЕМА ГОТОВА")
     HeaderStatus.SetFont("s8 Bold c" CLR_GREEN, FONT_MAIN)
 
-    ; ✅ Индикатор загрузки (Spinner) вместо кнопки при обновлении
     UpdBtn := MyGui.Add("Text", Format("x750 y22 w70 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "🔄 Обн.")
     UpdBtn.SetFont("s8 Bold", FONT_MAIN)
     UpdBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
 
-    ; ✅ Кнопка Настроек (Шестеренка)
     setBtn := MyGui.Add("Text", Format("x830 y22 w30 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "⚙️")
     setBtn.SetFont("s10", FONT_MAIN)
     setBtn.OnEvent("Click", (*) => ShowSettingsGui())
@@ -668,7 +667,7 @@ BuildLauncher() {
             descTxt.OnEvent("Click", LaunchWork.Bind(work))
             descTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
-            ; ✅ Отображение версии работы на карточке
+            ; Версия работы
             vText := (work.version != "") ? "v" work.version : ""
             if (vText != "") {
                 vTxt := MyGui.Add("Text", Format("x460 y{} w30 h18 +0x100 Background{} c{}", y + 38, CLR_CARD, CLR_GOLD_DIM), vText)
@@ -767,7 +766,7 @@ RunLink(url, *) {
 ;  Меню Настроек (Шестеренка)
 ; ============================================================
 ShowSettingsGui(*) {
-    global StateFile, LAUNCHER_VERSION, FONT_MAIN, CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM
+    global StateFile, LAUNCHER_VERSION, FONT_MAIN, CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, LogFile
 
     sGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Настройки")
     sGui.BackColor := CLR_BG
@@ -782,10 +781,12 @@ ShowSettingsGui(*) {
     sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{}", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir, "+Wrap")
 
     logBtn := sGui.Add("Text", Format("x15 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "📂 Открыть логи")
-    logBtn.OnEvent("Click", (*) => Run("notepad.exe """ LogFile """"))
+    ; ✅ ИСПРАВЛЕНО: Правильные кавычки для v2
+    logBtn.OnEvent("Click", (*) => Run('notepad.exe "' LogFile '"'))
 
     resetBtn := sGui.Add("Text", Format("x175 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "🗑 Очистить логи")
-    resetBtn.OnEvent("Click", (*) => (FileDelete(LogFile), ShowToast("Успех", "Логи очищены", "success")))
+    ; ✅ ИСПРАВЛЕНО: Очистка без вылета
+    resetBtn.OnEvent("Click", (*) => (TryDeleteLog(), ShowToast("Успех", "Логи очищены", "success")))
 
     closeBtn := sGui.Add("Text", Format("x15 y150 w310 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Закрыть")
     closeBtn.OnEvent("Click", (*) => sGui.Destroy())
@@ -840,14 +841,12 @@ HoverTick(*) {
         return
 
     if (lastHover >= 1 && lastHover <= g_WorkCtrls.Length) {
-        ; ✅ Плавный переход назад
         e := g_WorkCtrls[lastHover]
         FadeColor(e, CLR_CARD_HOV, CLR_CARD)
         e.iconBox.Opt("Background" CLR_ICON_BG)
     }
 
     if (newHover >= 1) {
-        ; ✅ Плавный переход вперед
         e := g_WorkCtrls[newHover]
         FadeColor(e, CLR_CARD, CLR_CARD_HOV)
         e.iconBox.Opt("Background3A2E14")
@@ -857,14 +856,14 @@ HoverTick(*) {
 }
 
 FadeColor(e, fromHex, toHex) {
-    ; Простейшая интерполяция RGB (4 шага)
-    r1 := "0x" SubStr(fromHex, 1, 2)
-    g1 := "0x" SubStr(fromHex, 3, 2)
-    b1 := "0x" SubStr(fromHex, 5, 2)
+    ; ✅ ИСПРАВЛЕНО: явное преобразование в числа для математики
+    r1 := Integer("0x" SubStr(fromHex, 1, 2))
+    g1 := Integer("0x" SubStr(fromHex, 3, 2))
+    b1 := Integer("0x" SubStr(fromHex, 5, 2))
     
-    r2 := "0x" SubStr(toHex, 1, 2)
-    g2 := "0x" SubStr(toHex, 3, 2)
-    b2 := "0x" SubStr(toHex, 5, 2)
+    r2 := Integer("0x" SubStr(toHex, 1, 2))
+    g2 := Integer("0x" SubStr(toHex, 3, 2))
+    b2 := Integer("0x" SubStr(toHex, 5, 2))
     
     Loop 4 {
         r := Round(r1 + (r2 - r1) * (A_Index / 4))
