@@ -13,3 +13,8 @@ Changelog=Исправлена эмуляция клавиши E/У, добав�
 Version=2.0
 Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Нефтескважина.ahk
 Changelog=Устранён конфликт локальной переменной file (Warning при запуске), улучшена стабильность захвата точек.
+
+[Рыбалка]
+Version=2.0
+Url=https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/Рыбалка.ahk
+Changelog=Первый релиз: зажатие E/У на 6 сек, настройка пауз
