@@ -102,8 +102,13 @@ ShowToast(title, text, type := "info") {
     tGui.SetFont("s10", FONT_MAIN)
     
     color := (type = "error") ? CLR_RED : (type = "success" ? CLR_GREEN : CLR_GOLD)
-    tGui.Add("Text", "x15 y10 w250 c" color " Bold", title)
-    tGui.Add("Text", "x15 y35 w250 c" CLR_TEXT, text)
+    
+    ; ✅ ИСПРАВЛЕНО: Bold применяется через SetFont, а не в опциях контрола
+    titleCtrl := tGui.Add("Text", "x15 y10 w250 c" color, title)
+    titleCtrl.SetFont("s10 Bold", FONT_MAIN)
+    
+    textCtrl := tGui.Add("Text", "x15 y35 w250 c" CLR_TEXT, text)
+    textCtrl.SetFont("s9", FONT_MAIN)
     
     tGui.Add("Text", "x0 y0 w280 h2 Background" color, "")
     
@@ -781,7 +786,6 @@ ShowSettingsGui(*) {
     sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{}", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir, "+Wrap")
 
     logBtn := sGui.Add("Text", Format("x15 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "📂 Открыть логи")
-    ; ✅ АБСОЛЮТНО БЕЗОПАСНЫЙ ВАРИАНТ С КОНКАТЕНАЦИЕЙ
     logBtn.OnEvent("Click", (*) => Run('notepad.exe "' . LogFile . '"'))
 
     resetBtn := sGui.Add("Text", Format("x175 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "🗑 Очистить логи")
