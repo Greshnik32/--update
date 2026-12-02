@@ -659,9 +659,9 @@ BuildLauncher() {
 
     ; Кнопки соцсетей (Заглушки)
     socials := [
-        {name: "Discord",  color: "5865F2", url: "https://discord.gg/yourlink"},
-        {name: "Telegram", color: "26A5E4", url: "https://t.me/yourlink"},
-        {name: "YouTube",  color: "FF0000", url: "https://youtube.com/@yourlink"}
+        {name: "Discord",  color: "5865F2", url: "https://discord.gg/nova5gta"},
+        {name: "Telegram", color: "26A5E4", url: "https://www.youtube.com/@nova5roleplay"},
+        {name: "YouTube",  color: "FF0000", url: "https://www.youtube.com/@nova5roleplay"}
     ]
 
     for soc in socials {
