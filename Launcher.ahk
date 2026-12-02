@@ -79,7 +79,7 @@ SetTimer(UpdateRunningDots, 1000)
 SetTimer(PulseTick, 120)
 SetTimer(HoverTick, 60)
 SetTimer(WatchWorksFolder, 2000)
-SetTimer(() => CheckAllUpdates(true), -2000)
+SetTimer(() => CheckAllUpdates(true), -1000)
 
 ; ============================================================
 ;  Утилиты UI
