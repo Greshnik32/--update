@@ -8,7 +8,7 @@
 ; @name: Рыбалка
 ; @window: 🎣 Рыбалка
 ; @desc: E старт/стоп · бот зажимает E/У 6 сек · F10 скрыть · F2 выход
-; @version: 2.1
+; @version: 2.0
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 ; ============================================================
