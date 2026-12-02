@@ -629,14 +629,12 @@ BuildLauncher() {
             dotTxt.OnEvent("Click", LaunchWork.Bind(work))
             dotTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
-            ; ✅ Кнопка обновления на карточке, если есть апдейт
+            ; ✅ Кнопка обновления на карточке
             if (work.HasProp("hasUpdate") && work.hasUpdate) {
                 uBtn := MyGui.Add("Text", Format("x490 y{} w60 h24 +0x200 +0x100 Center Background{} c{}", y + 22, CLR_GREEN, CLR_BG), "⬇️ Обн.")
                 uBtn.SetFont("s8 Bold", "Segoe UI")
-                ; Создаем объект для обновления
-                updObj := {name: work.name, url: "", new: "", path: work.path, icon: work.icon}
-                ; Найдем URL из updates.txt (упрощенно передаем в функцию)
-                uBtn.OnEvent("Click", (*) => (RebuildLauncher(), CheckAllUpdates(false))) ; Просто открываем центр обновлений
+                uBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
+                ; Можно добавить uBtn в g_WorkCtrls для изменения цвета при наведении, если нужно.
             }
 
             g_WorkCtrls.Push({
@@ -657,7 +655,7 @@ BuildLauncher() {
     refreshBtn.SetFont("s10 Bold c" CLR_GOLD, "Segoe UI Emoji")
     refreshBtn.OnEvent("Click", RebuildLauncher)
 
-    ; Правая колонка (Соц сети и инфо)
+    ; Правая колонка (Соц сети)
     socY := 95
     socTitle := MyGui.Add("Text", "x630 y" socY " w250 h22 BackgroundTrans", "НАШИ СЕТИ")
     socTitle.SetFont("s9 Bold c" CLR_GOLD_DIM, "Segoe UI")
@@ -698,6 +696,15 @@ BuildLauncher() {
     MakeWindowRounded(MyGui.Hwnd)
     try DllCall("Shell32\DragAcceptFiles", "Ptr", MyGui.Hwnd, "Int", 1)
     UpdateRunningDots()
+}
+
+; ✅ ВОССТАНОВЛЕННАЯ ФУНКЦИЯ
+SetHeaderStatus(text, color := "") {
+    global HeaderStatus, CLR_GREEN
+    if !IsObject(HeaderStatus)
+        return
+    HeaderStatus.Value := text
+    HeaderStatus.SetFont("s8 Bold c" (color != "" ? color : CLR_GREEN), "Segoe UI")
 }
 
 RunLink(url, *) {
