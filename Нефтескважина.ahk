@@ -7,7 +7,7 @@
 ; @name:Нефтескважина
 ; @window: 🛢️ Нефтескважина
 ; @desc: 4 точки · F4 след. · F5–F8 точки · F9 старт · F10 скрыть
-; @version: 2.0
+; @version: 2.1.1
 ; @update_url: https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt
 
 SendMode("Event")
@@ -25,7 +25,6 @@ global HKConfigGui         := ""
 global HKConfigTexts       := Map()
 global g_HotkeyCaptureMods := ""
 
-; --- Палитра ---
 global CLR_BG       := "101216"
 global CLR_CARD     := "1A1D23"
 global CLR_GOLD     := "E8B339"
@@ -79,9 +78,6 @@ if LoadSettingsSilent() {
 OnExit((*) => OnAppExit())
 return
 
-; ============================================================
-;  Завершение
-; ============================================================
 OnAppExit(*) {
     global running
     if (running) {
@@ -94,9 +90,6 @@ OnAppExit(*) {
     }
 }
 
-; ============================================================
-;  Прерываемый сон (важно для чистого выхода)
-; ============================================================
 SleepChunks(ms) {
     global running
     end := A_TickCount + ms
@@ -104,9 +97,6 @@ SleepChunks(ms) {
         Sleep(Min(end - A_TickCount, 50))
 }
 
-; ============================================================
-;  Утилиты
-; ============================================================
 SafeInt(val, def := 0) {
     if (val = "")
         return def
@@ -212,9 +202,6 @@ ResetTotalBarrels(*) {
     }
 }
 
-; ============================================================
-;  Горячие клавиши
-; ============================================================
 InitHotkeys() {
     global Hotkeys, DefaultHotkeys, HotkeyHandlers
 
@@ -345,9 +332,6 @@ ExitAppHandler(*) {
     ExitApp()
 }
 
-; ============================================================
-;  Главное окно
-; ============================================================
 BuildGui() {
     global XEdits, YEdits, HoldEdits, DelayEdits, StatusText, MyGui, StartBtn, Points, Hotkeys
     global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN, CLR_RED
@@ -359,26 +343,38 @@ BuildGui() {
     MyGui.MarginY := 15
     MyGui.SetFont("s10", "Segoe UI")
 
+    ; --- Программный баннер (GDI+) с fallback ---
+    bannerBmp := DrawBannerBitmap(580, 72, "0e0c09", "1c1811", "E8B339")
+    bannerOk := false
+    if (bannerBmp) {
+        try {
+            MyGui.Add("Picture", "x0 y0 w580 h72", "HBITMAP:*" . bannerBmp)
+            bannerOk := true
+        }
+    }
+    if (!bannerOk)
+        MyGui.Add("Text", Format("x0 y0 w580 h72 Background{}", CLR_BG), "")
+
     MyGui.Add("Text", Format("x-15 y-15 w620 h3 Background{}", CLR_GOLD), "")
 
-    title := MyGui.Add("Text", Format("x15 y10 w250 h30 Background{}", CLR_BG), "🛢️ Нефтескважина")
+    title := MyGui.Add("Text", "x15 y10 w250 h30 BackgroundTrans", "🛢️ Нефтескважина")
     title.SetFont(Format("s16 Bold c{}", CLR_GOLD), "Segoe UI")
 
-    sub := MyGui.Add("Text", Format("x20 y42 w300 h20 Background{}", CLR_BG), "АВТОМАТИЗАЦИЯ ДЕЙСТВИЙ")
+    sub := MyGui.Add("Text", "x20 y42 w300 h20 BackgroundTrans", "АВТОМАТИЗАЦИЯ ДЕЙСТВИЙ")
     sub.SetFont(Format("s8 Bold c{}", CLR_TEXT_DIM), "Segoe UI")
 
-    MyGui.Add("Text", Format("x15 y75 w550 h180 Background{}", CLR_CARD), "")
+    MyGui.Add("Text", Format("x15 y85 w550 h180 Background{}", CLR_CARD), "")
 
-    MyGui.Add("Text", Format("x25  y85 w40  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "№")
-    MyGui.Add("Text", Format("x70  y85 w70  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "X")
-    MyGui.Add("Text", Format("x150 y85 w70  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Y")
-    MyGui.Add("Text", Format("x230 y85 w90  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Держать")
-    MyGui.Add("Text", Format("x330 y85 w90  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Пауза")
-    MyGui.Add("Text", Format("x440 y85 w110 Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Действие")
+    MyGui.Add("Text", Format("x25  y95 w40  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "№")
+    MyGui.Add("Text", Format("x70  y95 w70  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "X")
+    MyGui.Add("Text", Format("x150 y95 w70  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Y")
+    MyGui.Add("Text", Format("x230 y95 w90  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Держать")
+    MyGui.Add("Text", Format("x330 y95 w90  Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Пауза")
+    MyGui.Add("Text", Format("x440 y95 w110 Center Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Действие")
 
     Loop 4 {
         i := A_Index
-        yPos := 110 + (i - 1) * 32
+        yPos := 120 + (i - 1) * 32
 
         numTxt := MyGui.Add("Text", Format("x25 y{} w40 Center Background{} c{}", yPos+3, CLR_CARD, CLR_GOLD), i)
         numTxt.SetFont("s10 Bold")
@@ -402,45 +398,45 @@ BuildGui() {
         capBtn.OnEvent("Click", CaptureWithCountdown.Bind(i))
     }
 
-    MyGui.Add("Text", Format("x15 y265 w550 h65 Background{}", CLR_CARD), "")
+    MyGui.Add("Text", Format("x15 y280 w550 h65 Background{}", CLR_CARD), "")
 
-    MyGui.Add("Text", Format("x30 y275 w60 Background{} c{}", CLR_CARD, CLR_TEXT), "Уровень:")
-    LevelDDL := MyGui.Add("DropDownList", Format("x95 y273 w60 Background{} c{}", CLR_BG, CLR_TEXT), ["1", "2", "3"])
+    MyGui.Add("Text", Format("x30 y290 w60 Background{} c{}", CLR_CARD, CLR_TEXT), "Уровень:")
+    LevelDDL := MyGui.Add("DropDownList", Format("x95 y288 w60 Background{} c{}", CLR_BG, CLR_TEXT), ["1", "2", "3"])
     LevelDDL.Choose(1)
     DarkMode(LevelDDL)
 
-    MyGui.Add("Text", Format("x175 y275 w70 Background{} c{}", CLR_CARD, CLR_TEXT), "Топливо:")
-    FuelDDL := MyGui.Add("DropDownList", Format("x245 y273 w110 Background{} c{}", CLR_BG, CLR_TEXT), ["Бензин", "Солярка", "Керосин"])
+    MyGui.Add("Text", Format("x175 y290 w70 Background{} c{}", CLR_CARD, CLR_TEXT), "Топливо:")
+    FuelDDL := MyGui.Add("DropDownList", Format("x245 y288 w110 Background{} c{}", CLR_BG, CLR_TEXT), ["Бензин", "Солярка", "Керосин"])
     FuelDDL.Choose(1)
     DarkMode(FuelDDL)
 
-    BonusCB := MyGui.Add("Checkbox", Format("x380 y275 w160 Background{} c{}", CLR_CARD, CLR_GOLD), "Бонус +20% (3 часа)")
+    BonusCB := MyGui.Add("Checkbox", Format("x380 y290 w160 Background{} c{}", CLR_CARD, CLR_GOLD), "Бонус +20% (3 часа)")
 
     LevelDDL.OnEvent("Change", (*) => UpdateStatsUI())
     FuelDDL.OnEvent("Change", (*) => UpdateStatsUI())
     BonusCB.OnEvent("Click", (*) => UpdateStatsUI())
 
-    MyGui.Add("Text", Format("x15 y340 w550 h110 Background{}", CLR_CARD), "")
+    MyGui.Add("Text", Format("x15 y355 w550 h110 Background{}", CLR_CARD), "")
 
-    MyGui.Add("Text", Format("x30 y355 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Собрано за сессию:")
-    StatsText := MyGui.Add("Text", Format("x170 y355 w150 Background{} c{}", CLR_CARD, CLR_GOLD), "0 шт.")
+    MyGui.Add("Text", Format("x30 y370 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Собрано за сессию:")
+    StatsText := MyGui.Add("Text", Format("x170 y370 w150 Background{} c{}", CLR_CARD, CLR_GOLD), "0 шт.")
     StatsText.SetFont("s11 Bold")
 
-    resetStatsBtn := MyGui.Add("Text", Format("x330 y352 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
+    resetStatsBtn := MyGui.Add("Text", Format("x330 y367 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
     resetStatsBtn.OnEvent("Click", ResetBarrels)
 
-    MyGui.Add("Text", Format("x30 y385 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Всего за всё время:")
-    TotalStatsText := MyGui.Add("Text", Format("x170 y385 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "0 шт.")
+    MyGui.Add("Text", Format("x30 y400 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Всего за всё время:")
+    TotalStatsText := MyGui.Add("Text", Format("x170 y400 w150 Background{} c{}", CLR_CARD, CLR_GREEN), "0 шт.")
     TotalStatsText.SetFont("s11 Bold")
 
-    resetTotalBtn := MyGui.Add("Text", Format("x330 y382 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
+    resetTotalBtn := MyGui.Add("Text", Format("x330 y397 w110 h26 +0x200 +0x100 Center Background{} c{}", CLR_BG, CLR_RED), "❌ Сброс")
     resetTotalBtn.OnEvent("Click", ResetTotalBarrels)
 
-    MyGui.Add("Text", Format("x30 y415 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Примерная прибыль:")
-    ProfitText := MyGui.Add("Text", Format("x170 y415 w350 Background{} c{}", CLR_CARD, CLR_GREEN), "$0 - $0 (ср. $0)")
+    MyGui.Add("Text", Format("x30 y430 w140 Background{} c{}", CLR_CARD, CLR_TEXT_DIM), "Примерная прибыль:")
+    ProfitText := MyGui.Add("Text", Format("x170 y430 w350 Background{} c{}", CLR_CARD, CLR_GREEN), "$0 - $0 (ср. $0)")
     ProfitText.SetFont("s11 Bold")
 
-    yBtn := 475
+    yBtn := 490
 
     StartBtn := MyGui.Add("Text", Format("x15 y{} w170 h38 +0x200 +0x100 Center Background{} c{}", yBtn, CLR_CARD, CLR_GOLD), Format("▶ Старт ({})", Hotkeys["toggle"]))
     StartBtn.SetFont("s11 Bold", "Segoe UI")
@@ -482,9 +478,6 @@ BuildGui() {
     UpdateStatsUI()
 }
 
-; ============================================================
-;  Окно настройки горячих клавиш
-; ============================================================
 ShowHotkeyConfig(*) {
     global HKConfigGui, Hotkeys, ActionLabels, HKConfigTexts
     global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM
@@ -552,9 +545,6 @@ CloseHotkeyConfig(*) {
     HKConfigTexts := Map()
 }
 
-; ============================================================
-;  Захват клавиши
-; ============================================================
 PollHotkeyMods(*) {
     global g_HotkeyCaptureMods
     m := ""
@@ -635,9 +625,6 @@ StartHotkeyCapture(action, *) {
     }
 }
 
-; ============================================================
-;  Захват точки по кнопке
-; ============================================================
 CaptureWithCountdown(index, *) {
     global MyGui
     ReadGuiValues()
@@ -654,9 +641,6 @@ CaptureWithCountdown(index, *) {
     SetStatus(Format("Точка {} = {}, {}", index, mx, my), CLR_GOLD)
 }
 
-; ============================================================
-;  Старт / Стоп
-; ============================================================
 ToggleRun(*) {
     global running, currentIndex, clickCount, StartBtn, Points, MyGui, Hotkeys
     global CLR_CARD, CLR_GREEN, CLR_GOLD, CLR_TEXT_DIM
@@ -686,7 +670,6 @@ ToggleRun(*) {
         return
     }
 
-    ; Активация игры — единый список exe/окон
     if !TryActivateGame() {
         SetStatus("⚠ Игра не найдена — откройте игру и повторите", CLR_RED)
         try SoundBeep(300, 200)
@@ -706,9 +689,6 @@ ToggleRun(*) {
     DoClick()
 }
 
-; ============================================================
-;  Клик по текущей точке (с прерываемым сном)
-; ============================================================
 DoClick() {
     global running, currentIndex, clickCount, Points, CLR_GOLD, LevelDDL, g_BarrelCount, g_TotalBarrels
     if (!running)
@@ -718,8 +698,8 @@ DoClick() {
     MouseMove(p.x, p.y, 0)
     Sleep(20)
     Click("Down")
-    SleepChunks(p.hold)          ; ✅ прерываемый сон — кнопка мыши НЕ залипнет
-    Click("Up")                   ; ✅ выполнится всегда, даже при выходе
+    SleepChunks(p.hold)
+    Click("Up")
 
     if (!running)
         return
@@ -743,9 +723,6 @@ DoClick() {
     SetTimer(DoClick, -Max(delay, 1))
 }
 
-; ============================================================
-;  Сохранение / загрузка
-; ============================================================
 SaveSettings(*) {
     ReadGuiValues()
     if SaveSettingsSilent()
@@ -828,4 +805,94 @@ LoadSettingsSilent() {
     } catch {
         return false
     }
+}
+
+; ============================================================
+;  Программный баннер (GDI+)
+; ============================================================
+DrawBannerBitmap(w, h, colorFrom, colorTo, accentColor) {
+    static ready := false, pToken := 0
+    if !ready {
+        si := Buffer(24, 0)
+        NumPut("UInt", 1, si, 0)                 ; GdiplusVersion = 1
+        if (DllCall("gdiplus\GdiplusStartup", "UPtr*", &pToken, "Ptr", si, "Ptr", 0) != 0)
+            return 0
+        ready := true
+    }
+
+    pBitmap := 0
+    ; PixelFormat32bppRGB = 0x22009 (без альфы — надёжнее для HBITMAP)
+    if (DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", &pBitmap) != 0 || !pBitmap)
+        return 0
+
+    pGfx := 0
+    DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBitmap, "Ptr*", &pGfx)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGfx, "Int", 4)
+
+    ; --- Диагональный градиент (I-версия, integer-координаты) ---
+    pt1 := Buffer(8, 0), pt2 := Buffer(8, 0)
+    NumPut("Int", 0, pt1, 0), NumPut("Int", 0, pt1, 4)
+    NumPut("Int", w, pt2, 0), NumPut("Int", h, pt2, 4)
+    cFrom := 0xFF000000 | Integer("0x" colorFrom)
+    cTo   := 0xFF000000 | Integer("0x" colorTo)
+    pBrush := 0
+    if (DllCall("gdiplus\GdipCreateLineBrushI", "Ptr", pt1, "Ptr", pt2, "UInt", cFrom, "UInt", cTo, "Int", 0, "Ptr*", &pBrush) = 0 && pBrush) {
+        DllCall("gdiplus\GdipFillRectangleI", "Ptr", pGfx, "Ptr", pBrush, "Int", 0, "Int", 0, "Int", w, "Int", h)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBrush)
+    }
+
+    ; --- Сетка 24px ---
+    pGrid := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0x10FFFFFF, "Float", 1.0, "Int", 2, "Ptr*", &pGrid)
+    if pGrid {
+        x := 24
+        while (x < w) {
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pGrid, "Int", x, "Int", 0, "Int", x, "Int", h)
+            x += 24
+        }
+        y := 24
+        while (y < h) {
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pGrid, "Int", 0, "Int", y, "Int", w, "Int", y)
+            y += 24
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pGrid)
+    }
+
+    ; --- Диагональные штрихи справа-сверху ---
+    pDiag := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0x18FFFFFF, "Float", 1.0, "Int", 2, "Ptr*", &pDiag)
+    if pDiag {
+        i := 0
+        while (i < 5) {
+            off := 30 + i * 25
+            DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pDiag, "Int", w - off, "Int", 0, "Int", w, "Int", off)
+            i++
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pDiag)
+    }
+
+    ; --- Акцентная линия снизу ---
+    cAcc := 0xFF000000 | Integer("0x" accentColor)
+    pAcc := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", cAcc, "Float", 2.0, "Int", 2, "Ptr*", &pAcc)
+    if pAcc {
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pAcc, "Int", 0, "Int", h - 2, "Int", w, "Int", h - 2)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pAcc)
+    }
+
+    ; --- Акцентный уголок справа-сверху ---
+    pCorner := 0
+    DllCall("gdiplus\GdipCreatePen1", "UInt", cAcc, "Float", 2.0, "Int", 2, "Ptr*", &pCorner)
+    if pCorner {
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pCorner, "Int", w - 90, "Int", 1, "Int", w - 1, "Int", 1)
+        DllCall("gdiplus\GdipDrawLineI", "Ptr", pGfx, "Ptr", pCorner, "Int", w - 2, "Int", 1, "Int", w - 2, "Int", 55)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pCorner)
+    }
+
+    hBmp := 0
+    DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", pBitmap, "Ptr*", &hBmp, "UInt", 0xFF000000)
+
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pGfx)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", pBitmap)
+    return hBmp
 }
