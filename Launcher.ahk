@@ -22,7 +22,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.2.1"
+global LAUNCHER_VERSION := "2.2.2"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -781,11 +781,10 @@ ShowSettingsGui(*) {
     sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{}", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir, "+Wrap")
 
     logBtn := sGui.Add("Text", Format("x15 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "📂 Открыть логи")
-    ; ✅ ИСПРАВЛЕНО: Правильные кавычки для v2
-    logBtn.OnEvent("Click", (*) => Run('notepad.exe "' LogFile '"'))
+    ; ✅ АБСОЛЮТНО БЕЗОПАСНЫЙ ВАРИАНТ С КОНКАТЕНАЦИЕЙ
+    logBtn.OnEvent("Click", (*) => Run('notepad.exe "' . LogFile . '"'))
 
     resetBtn := sGui.Add("Text", Format("x175 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "🗑 Очистить логи")
-    ; ✅ ИСПРАВЛЕНО: Очистка без вылета
     resetBtn.OnEvent("Click", (*) => (TryDeleteLog(), ShowToast("Успех", "Логи очищены", "success")))
 
     closeBtn := sGui.Add("Text", Format("x15 y150 w310 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Закрыть")
@@ -856,7 +855,6 @@ HoverTick(*) {
 }
 
 FadeColor(e, fromHex, toHex) {
-    ; ✅ ИСПРАВЛЕНО: явное преобразование в числа для математики
     r1 := Integer("0x" SubStr(fromHex, 1, 2))
     g1 := Integer("0x" SubStr(fromHex, 3, 2))
     b1 := Integer("0x" SubStr(fromHex, 5, 2))
