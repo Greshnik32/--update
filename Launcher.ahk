@@ -22,7 +22,7 @@ if (A_ScriptDir = A_WinDir "\System32" || A_ScriptDir = A_WinDir "\SysWOW64" || 
     ExitApp()
 }
 
-global LAUNCHER_VERSION := "2.1.2"
+global LAUNCHER_VERSION := "2.2.0"
 global LAUNCHER_UPDATE_URL := "https://raw.githubusercontent.com/Greshnik32/--update/refs/heads/main/updates.txt"
 
 global WorksDir          := A_ScriptDir "\works"
@@ -46,13 +46,14 @@ LogMsg("ОС: " A_OSVersion " | Права админа: " (A_IsAdmin ? "Да" :
 EnsureCommonLib()
 EnsureBgImage()
 
-global MyGui := "", StatusText := "", HeaderStatus := ""
+global MyGui := "", StatusText := "", HeaderStatus := "", UpdBtn := ""
 global g_WorkCtrls       := []
 global g_WatchingWindow  := ""
 global g_PulsePhase      := 0
 global g_LastWorksCount  := 0
 global g_RebuildPending  := false
 global g_UpdateCenterOpen := false
+global g_SpinnerActive   := false
 
 ; Палитра
 global CLR_BG        := "101216"
@@ -65,7 +66,11 @@ global CLR_TEXT_DIM  := "7A7A85"
 global CLR_GREEN     := "5EE07C"
 global CLR_RED       := "E06060"
 global CLR_ICON_BG   := "2E2410"
-global CLR_SOCIAL    := "4A4D57"
+
+; Шрифт (Win11 / Win10 Fallback)
+global FONT_MAIN := "Segoe UI Variable Display"
+if !RegExMatch(A_OSVersion, "10\.0\.2[2-9]") ; Если не Win11
+    FONT_MAIN := "Segoe UI"
 
 SetupTray()
 BuildLauncher()
@@ -77,20 +82,39 @@ SetTimer(WatchWorksFolder, 2000)
 SetTimer(() => CheckAllUpdates(true), -4000)
 
 ; ============================================================
-;  Логирование
+;  Утилиты UI
 ; ============================================================
 LogMsg(msg) {
     global LogFile
-    try {
-        FileAppend(FormatTime(A_Now, "yyyy-MM-dd HH:mm:ss") " | " msg "`n", LogFile, "UTF-8")
-    }
+    try FileAppend(FormatTime(A_Now, "yyyy-MM-dd HH:mm:ss") " | " msg "`n", LogFile, "UTF-8")
 }
 
-; ============================================================
-;  Красивые скругленные углы (Windows 11)
-; ============================================================
-MakeWindowRounded(hwnd) {
-    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 33, "Int*", 2, "UInt", 4)
+SetAcrylic(hwnd) {
+    ; 38 = DWMWA_SYSTEMBACKDROP_TYPE, 2 = Acrylic, 3 = Mica
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 38, "Int*", 2, "UInt", 4)
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
+}
+
+ShowToast(title, text, type := "info") {
+    tGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20", "Toast") ; E0x20 = Click-through
+    tGui.BackColor := CLR_CARD
+    tGui.SetFont("s10", FONT_MAIN)
+    
+    color := (type = "error") ? CLR_RED : (type = "success" ? CLR_GREEN : CLR_GOLD)
+    tGui.Add("Text", "x15 y10 w250 c" color " Bold", title)
+    tGui.Add("Text", "x15 y35 w250 c" CLR_TEXT, text)
+    
+    ; Рамка
+    tGui.Add("Text", "x0 y0 w280 h2 Background" color, "")
+    
+    tGui.Show("w280 h80 NoActivate")
+    
+    SysGet(MON, MonitorWorkArea)
+    xPos := MONRight - 300
+    yPos := MONBottom - 100
+    tGui.Move(xPos, yPos)
+    
+    SetTimer(() => tGui.Destroy(), -4000)
 }
 
 ; ============================================================
@@ -239,10 +263,14 @@ FindSection(sections, allowDefault, keys*) {
 ;  Проверка обновлений
 ; ============================================================
 CheckAllUpdates(silent := false) {
-    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen, MyGui
+    global LAUNCHER_VERSION, LAUNCHER_UPDATE_URL, g_WorkCtrls, g_UpdateCenterOpen, MyGui, g_SpinnerActive, UpdBtn
 
     if g_UpdateCenterOpen
         return
+
+    ; Запуск спиннера
+    g_SpinnerActive := true
+    SetTimer(AnimateSpinner, 150)
 
     updates := []
     launcherUpd := false
@@ -286,6 +314,12 @@ CheckAllUpdates(silent := false) {
         }
     }
 
+    ; Остановка спиннера
+    g_SpinnerActive := false
+    SetTimer(AnimateSpinner, 0)
+    if IsObject(UpdBtn)
+        UpdBtn.Text := "🔄 Обн."
+
     if needRebuild
         RebuildLauncher()
 
@@ -293,21 +327,28 @@ CheckAllUpdates(silent := false) {
         g_UpdateCenterOpen := true
         ShowUpdatesCenter(launcherUpd, updates)
     } else if (!silent) {
-        msg := "Обновлений нет.`n`nДиагностика:`n"
-        for v in dbg
-            msg .= v "`n"
-        MsgBox(msg, "Проверка обновлений", "Iconi Owner" MyGui.Hwnd)
+        ShowToast("Обновления", "У вас установлена последняя версия!", "info")
     }
 }
 
+AnimateSpinner(*) {
+    global UpdBtn, g_SpinnerActive
+    static frames := ["⏳", "⌛"]
+    static idx := 1
+    if (!g_SpinnerActive || !IsObject(UpdBtn))
+        return
+    UpdBtn.Text := frames[idx]
+    idx := idx = 1 ? 2 : 1
+}
+
 ShowUpdatesCenter(launcherUpd, updates) {
-    global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN, g_UpdateCenterOpen
+    global CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM, CLR_GREEN, g_UpdateCenterOpen, FONT_MAIN
 
     uGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Центр обновлений")
     uGui.BackColor := CLR_BG
     uGui.MarginX := 15
     uGui.MarginY := 15
-    uGui.SetFont("s10", "Segoe UI")
+    uGui.SetFont("s10", FONT_MAIN)
     uGui.Add("Text", Format("x-15 y-15 w550 h3 Background{}", CLR_GOLD), "")
 
     t1 := uGui.Add("Text", Format("x15 y15 w500 h30 Background{} c{}", CLR_BG, CLR_GOLD), "🚀 Доступны обновления!")
@@ -364,8 +405,7 @@ ShowUpdatesCenter(launcherUpd, updates) {
     uGui.OnEvent("Close", closeHandler)
     uGui.Show(Format("w550 h{} Center", y + 60))
     
-    MakeWindowRounded(uGui.Hwnd)
-    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", uGui.Hwnd, "UInt", 20, "Int*", 1, "UInt", 4)
+    SetAcrylic(uGui.Hwnd)
 }
 
 DownloadWork(u) {
@@ -397,39 +437,38 @@ UpdateWork(u, uGui, *) {
     try {
         DownloadWork(u)
         g_UpdateCenterOpen := false
-        MsgBox(u.name " успешно обновлена до v" u.new "!", "Успех", "Iconi Owner" uGui.Hwnd)
+        ShowToast("Успех", u.name " обновлена до v" u.new, "success")
         uGui.Destroy()
         RebuildLauncher()
     } catch as e {
         LogMsg("Ошибка обновления " u.name ": " e.Message)
-        MsgBox("Ошибка обновления " u.name ":`n" e.Message, "Ошибка", "Iconx Owner" uGui.Hwnd)
+        ShowToast("Ошибка", "Не удалось обновить " u.name, "error")
     }
 }
 
 UpdateAllWorks(updates, uGui, *) {
     global g_UpdateCenterOpen
-    ok := 0, fail := 0, failList := ""
+    ok := 0, fail := 0
     for u in updates {
         try {
             DownloadWork(u)
             ok++
         } catch as e {
             fail++
-            failList .= "• " u.name ": " e.Message "`n"
             LogMsg("Ошибка обновления " u.name ": " e.Message)
         }
     }
     if (fail = 0)
-        MsgBox("Все " ok " работ успешно обновлены!", "Успех", "Iconi Owner" uGui.Hwnd)
+        ShowToast("Успех", "Все " ok " работ обновлены!", "success")
     else
-        MsgBox(ok " обновлено, " fail " с ошибкой:`n`n" failList, "Внимание", "Icon! Owner" uGui.Hwnd)
+        ShowToast("Внимание", "Обновлено: " ok ", Ошибок: " fail, "error")
     g_UpdateCenterOpen := false
     uGui.Destroy()
     RebuildLauncher()
 }
 
 UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
-    global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen
+    global CLR_BG, CLR_GOLD, LauncherBackupDir, g_UpdateCenterOpen, FONT_MAIN
 
     g_UpdateCenterOpen := false
     uGui.Destroy()
@@ -442,18 +481,21 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
 
     pGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Загрузка лаунчера...")
     pGui.BackColor := CLR_BG
-    pGui.SetFont("s10", "Segoe UI")
+    pGui.SetFont("s10", FONT_MAIN)
     pGui.Add("Text", Format("x15 y15 w300 c{} Background{}", CLR_GOLD, CLR_BG), "Скачивание обновления лаунчера...")
-    pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 Background{} c{}", CLR_BG, CLR_GOLD), 0)
+    
+    ; ✅ Кастомный прогресс-бар (-Theme)
+    pBar := pGui.Add("Progress", Format("x15 y45 w300 h20 -Theme Background{} c{}", CLR_CARD, CLR_GOLD), 0)
+    
     pGui.Show("w330 h80 Center")
-    MakeWindowRounded(pGui.Hwnd)
+    SetAcrylic(pGui.Hwnd)
 
     try {
         DownloadFile(dlUrl, tempFile)
         pBar.Value := 50
     } catch as e {
         LogMsg("Ошибка загрузки Лаунчера: " e.Message)
-        MsgBox("Ошибка загрузки лаунчера:`n" e.Message, "Ошибка", "Iconx Owner" pGui.Hwnd)
+        ShowToast("Ошибка", "Не удалось скачать лаунчер", "error")
         pGui.Destroy()
         return
     }
@@ -528,9 +570,9 @@ UpdateLauncher(dlUrl, targetPath, uGui, bgUrl := "", *) {
 ;  Построение лаунчера (Расширенный UI 950px)
 ; ============================================================
 BuildLauncher() {
-    global WorksDir, MyGui, StatusText, HeaderStatus, g_WorkCtrls, LAUNCHER_VERSION
+    global WorksDir, MyGui, StatusText, HeaderStatus, g_WorkCtrls, LAUNCHER_VERSION, UpdBtn
     global CLR_BG, CLR_CARD, CLR_CARD_HOV, CLR_GOLD, CLR_GOLD_DIM
-    global CLR_TEXT, CLR_TEXT_DIM, CLR_ICON_BG, CLR_GREEN, StateFile, CLR_SOCIAL
+    global CLR_TEXT, CLR_TEXT_DIM, CLR_ICON_BG, CLR_GREEN, StateFile, FONT_MAIN
 
     if IsObject(MyGui) {
         try MyGui.Destroy()
@@ -542,7 +584,6 @@ BuildLauncher() {
     MyGui.MarginX := 0
     MyGui.MarginY := 0
 
-    ; Расширенный фон (950x700)
     if FileExist(A_ScriptDir "\bg.png")
         MyGui.Add("Picture", "x0 y0 w950 h700", A_ScriptDir "\bg.png")
     else if FileExist(A_ScriptDir "\bg.jpg")
@@ -556,40 +597,46 @@ BuildLauncher() {
         MyGui.Add("Picture", "x25 y15 w48 h48 BackgroundTrans", logoPath)
     } else {
         ph := MyGui.Add("Text", "x25 y15 w48 h48 +0x200 Center Background" CLR_ICON_BG, "N")
-        ph.SetFont("s24 Bold Italic c" CLR_GOLD, "Segoe UI")
+        ph.SetFont("s24 Bold Italic c" CLR_GOLD, "Arial Black")
     }
 
     novaTxt := MyGui.Add("Text", "x80 y15 w110 h32 BackgroundTrans", "NOVA")
     novaTxt.SetFont("s24 Bold Italic c" CLR_GOLD, "Arial Black")
 
     rpTxt := MyGui.Add("Text", "x190 y20 w60 h24 BackgroundTrans", "RP")
-    rpTxt.SetFont("s16 Bold c" CLR_TEXT, "Segoe UI")
+    rpTxt.SetFont("s16 Bold c" CLR_TEXT, FONT_MAIN)
 
     subTxt := MyGui.Add("Text", "x83 y48 w400 h16 BackgroundTrans", "ПАНЕЛЬ УПРАВЛЕНИЯ РАБОТАМИ")
-    subTxt.SetFont("s8 Bold c" CLR_GOLD_DIM, "Segoe UI")
+    subTxt.SetFont("s8 Bold c" CLR_GOLD_DIM, FONT_MAIN)
 
-    HeaderStatus := MyGui.Add("Text", "x630 y26 w140 h18 BackgroundTrans", "●  СИСТЕМА ГОТОВА")
-    HeaderStatus.SetFont("s8 Bold c" CLR_GREEN, "Segoe UI")
+    HeaderStatus := MyGui.Add("Text", "x600 y26 w140 h18 BackgroundTrans", "●  СИСТЕМА ГОТОВА")
+    HeaderStatus.SetFont("s8 Bold c" CLR_GREEN, FONT_MAIN)
 
-    updBtn := MyGui.Add("Text", Format("x780 y22 w70 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "🔄 Обн.")
-    updBtn.SetFont("s8 Bold", "Segoe UI")
-    updBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
+    ; ✅ Индикатор загрузки (Spinner) вместо кнопки при обновлении
+    UpdBtn := MyGui.Add("Text", Format("x750 y22 w70 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "🔄 Обн.")
+    UpdBtn.SetFont("s8 Bold", FONT_MAIN)
+    UpdBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
 
-    verTxt := MyGui.Add("Text", Format("x860 y22 w70 h22 +0x200 Center Background{}", CLR_CARD), "v" LAUNCHER_VERSION)
-    verTxt.SetFont("s9 Bold c" CLR_GOLD_DIM, "Segoe UI")
+    ; ✅ Кнопка Настроек (Шестеренка)
+    setBtn := MyGui.Add("Text", Format("x830 y22 w30 h22 +0x200 Center Background{} c{}", CLR_CARD, CLR_GOLD_DIM), "⚙️")
+    setBtn.SetFont("s10", FONT_MAIN)
+    setBtn.OnEvent("Click", (*) => ShowSettingsGui())
+
+    verTxt := MyGui.Add("Text", Format("x870 y22 w60 h22 +0x200 Center Background{}", CLR_CARD), "v" LAUNCHER_VERSION)
+    verTxt.SetFont("s9 Bold c" CLR_GOLD_DIM, FONT_MAIN)
 
     MyGui.Add("Text", "x0 y75 w950 h1 Background" CLR_GOLD, "")
 
-    ; Список работ (слева, ширина 570)
+    ; Список работ (слева)
     works := ScanWorks(WorksDir)
     y := 95
 
     if (works.Length = 0) {
         t1 := MyGui.Add("Text", Format("x30 y{} w560 h22 BackgroundTrans", y), "Нет работ")
-        t1.SetFont("s11 Bold c" CLR_TEXT, "Segoe UI")
+        t1.SetFont("s11 Bold c" CLR_TEXT, FONT_MAIN)
 
         t2 := MyGui.Add("Text", Format("x30 y{} w560 h22 BackgroundTrans", y + 30), WorksDir)
-        t2.SetFont("s9 c" CLR_TEXT_DIM, "Segoe UI")
+        t2.SetFont("s9 c" CLR_TEXT_DIM, FONT_MAIN)
         y += 80
     } else {
         for work in works {
@@ -603,7 +650,7 @@ BuildLauncher() {
             iconBox.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
             nameTxt := MyGui.Add("Text", Format("x95 y{} w440 h22 +0x100 Background{}", y + 10, CLR_CARD), work.name)
-            nameTxt.SetFont("s11 Bold c" CLR_TEXT, "Segoe UI")
+            nameTxt.SetFont("s11 Bold c" CLR_TEXT, FONT_MAIN)
             nameTxt.OnEvent("Click", LaunchWork.Bind(work))
             nameTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
@@ -617,19 +664,27 @@ BuildLauncher() {
             }
 
             descTxt := MyGui.Add("Text", Format("x95 y{} w440 h18 +0x100 Background{}", y + 38, CLR_CARD), descText)
-            descTxt.SetFont("s9 c" CLR_TEXT_DIM, "Segoe UI")
+            descTxt.SetFont("s9 c" CLR_TEXT_DIM, FONT_MAIN)
             descTxt.OnEvent("Click", LaunchWork.Bind(work))
             descTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
+            ; ✅ Отображение версии работы на карточке
+            vText := (work.version != "") ? "v" work.version : ""
+            if (vText != "") {
+                vTxt := MyGui.Add("Text", Format("x460 y{} w30 h18 +0x100 Background{} c{}", y + 38, CLR_CARD, CLR_GOLD_DIM), vText)
+                vTxt.SetFont("s8 Bold", FONT_MAIN)
+                vTxt.OnEvent("Click", LaunchWork.Bind(work))
+                vTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
+            }
+
             dotTxt := MyGui.Add("Text", Format("x558 y{} w24 h24 +0x200 +0x100 Center Background{}", y + 22, CLR_CARD), "●")
-            dotTxt.SetFont("s14 c" CLR_TEXT_DIM, "Segoe UI")
+            dotTxt.SetFont("s14 c" CLR_TEXT_DIM, FONT_MAIN)
             dotTxt.OnEvent("Click", LaunchWork.Bind(work))
             dotTxt.OnEvent("ContextMenu", ShowWorkMenu.Bind(work))
 
-            ; Кнопка обновления на карточке
             if (work.HasProp("hasUpdate") && work.hasUpdate) {
                 uBtn := MyGui.Add("Text", Format("x490 y{} w60 h24 +0x200 +0x100 Center Background{} c{}", y + 22, CLR_GREEN, CLR_BG), "⬇️ Обн.")
-                uBtn.SetFont("s8 Bold", "Segoe UI")
+                uBtn.SetFont("s8 Bold", FONT_MAIN)
                 uBtn.OnEvent("Click", (*) => CheckAllUpdates(false))
             }
 
@@ -644,44 +699,41 @@ BuildLauncher() {
     y += 8
 
     folderBtn := MyGui.Add("Text", Format("x25 y{} w155 h36 +0x200 +0x100 Center Background{}", y, CLR_CARD), "📂   Папка")
-    folderBtn.SetFont("s10 Bold c" CLR_GOLD, "Segoe UI Emoji")
+    folderBtn.SetFont("s10 Bold c" CLR_GOLD, FONT_MAIN)
     folderBtn.OnEvent("Click", OpenWorksFolder)
 
     refreshBtn := MyGui.Add("Text", Format("x190 y{} w155 h36 +0x200 +0x100 Center Background{}", y, CLR_CARD), "🔄   Обновить")
-    refreshBtn.SetFont("s10 Bold c" CLR_GOLD, "Segoe UI Emoji")
+    refreshBtn.SetFont("s10 Bold c" CLR_GOLD, FONT_MAIN)
     refreshBtn.OnEvent("Click", RebuildLauncher)
 
-    ; Правая колонка (Соц сети)
+    ; Правая колонка
     socY := 95
     socTitle := MyGui.Add("Text", "x630 y" socY " w250 h22 BackgroundTrans", "НАШИ СЕТИ")
-    socTitle.SetFont("s9 Bold c" CLR_GOLD_DIM, "Segoe UI")
+    socTitle.SetFont("s9 Bold c" CLR_GOLD_DIM, FONT_MAIN)
     socY += 30
 
-    ; Кнопки соцсетей (Заглушки)
     socials := [
-        {name: "Discord",  color: "5865F2", url: "https://discord.gg/nova5gta"},
-        {name: "Telegram", color: "26A5E4", url: "https://www.youtube.com/@nova5roleplay"},
-        {name: "YouTube",  color: "FF0000", url: "https://www.youtube.com/@nova5roleplay"}
+        {name: "Discord",  color: "5865F2", url: "https://discord.gg/yourlink"},
+        {name: "Telegram", color: "26A5E4", url: "https://t.me/yourlink"},
+        {name: "YouTube",  color: "FF0000", url: "https://youtube.com/@yourlink"}
     ]
 
     for soc in socials {
         sBtn := MyGui.Add("Text", Format("x630 y{} w250 h36 +0x200 +0x100 Center Background{} c{}", socY, soc.color, CLR_TEXT), soc.name)
-        sBtn.SetFont("s10 Bold", "Segoe UI")
+        sBtn.SetFont("s10 Bold", FONT_MAIN)
         sBtn.OnEvent("Click", RunLink.Bind(soc.url))
         socY += 45
     }
 
-    ; ✅ Красивая надпись Автора (справа внизу)
     authorY := socY + 30
     authorTxt := MyGui.Add("Text", Format("x630 y{} w250 h40 +0x200 +0x100 Center Background{} c{}", authorY, CLR_CARD, CLR_GOLD), "Автор: GRESHNIK32")
-    authorTxt.SetFont("s11 Bold Italic", "Segoe UI")
+    authorTxt.SetFont("s11 Bold Italic", FONT_MAIN)
 
-    ; ✅ Исправленный статус и путь снизу (добавлен фон, чтобы текст не сливался с картинкой)
     StatusText := MyGui.Add("Text", Format("x30 y{} w400 h20 Background{} c{}", y + 48, CLR_CARD, CLR_TEXT_DIM), "Готов · Найдено работ: " works.Length)
-    StatusText.SetFont("s9 c" CLR_TEXT_DIM, "Segoe UI")
+    StatusText.SetFont("s9 c" CLR_TEXT_DIM, FONT_MAIN)
 
     pathTxt := MyGui.Add("Text", Format("x30 y{} w400 h16 Background{} c{}", y + 74, CLR_CARD, CLR_TEXT_DIM), "📁  " WorksDir)
-    pathTxt.SetFont("s8 c" CLR_TEXT_DIM, "Segoe UI")
+    pathTxt.SetFont("s8 c" CLR_TEXT_DIM, FONT_MAIN)
 
     MyGui.Add("Text", Format("x0 y{} w950 h3 Background{}", y + 100, CLR_GOLD), "")
 
@@ -693,8 +745,8 @@ BuildLauncher() {
     posOpt := (sx != "" && sy != "") ? "x" sx " y" sy : "Center"
 
     MyGui.Show(Format("w950 h{} {}", y + 120, posOpt))
-
-    MakeWindowRounded(MyGui.Hwnd)
+    
+    SetAcrylic(MyGui.Hwnd)
     try DllCall("Shell32\DragAcceptFiles", "Ptr", MyGui.Hwnd, "Int", 1)
     UpdateRunningDots()
 }
@@ -709,6 +761,37 @@ SetHeaderStatus(text, color := "") {
 
 RunLink(url, *) {
     Run(url)
+}
+
+; ============================================================
+;  Меню Настроек (Шестеренка)
+; ============================================================
+ShowSettingsGui(*) {
+    global StateFile, LAUNCHER_VERSION, FONT_MAIN, CLR_BG, CLR_CARD, CLR_GOLD, CLR_TEXT, CLR_TEXT_DIM
+
+    sGui := Gui("+AlwaysOnTop -Resize -MaximizeBox", "Настройки")
+    sGui.BackColor := CLR_BG
+    sGui.MarginX := 15
+    sGui.MarginY := 15
+    sGui.SetFont("s10", FONT_MAIN)
+    sGui.Add("Text", Format("x-15 y-15 w350 h3 Background{}", CLR_GOLD), "")
+    
+    st1 := sGui.Add("Text", Format("x15 y15 w320 h22 Background{} c{}", CLR_BG, CLR_GOLD), "⚙️ Настройки лаунчера")
+    st1.SetFont("s12 Bold")
+
+    sGui.Add("Text", Format("x15 y50 w320 h40 Background{} c{}", CLR_CARD, CLR_TEXT), "Версия: v" LAUNCHER_VERSION "`nПапка: " A_ScriptDir, "+Wrap")
+
+    logBtn := sGui.Add("Text", Format("x15 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "📂 Открыть логи")
+    logBtn.OnEvent("Click", (*) => Run("notepad.exe """ LogFile """"))
+
+    resetBtn := sGui.Add("Text", Format("x175 y100 w150 h32 +0x200 +0x100 Center Background{} c{}", CLR_CARD, CLR_TEXT), "🗑 Очистить логи")
+    resetBtn.OnEvent("Click", (*) => (FileDelete(LogFile), ShowToast("Успех", "Логи очищены", "success")))
+
+    closeBtn := sGui.Add("Text", Format("x15 y150 w310 h32 +0x200 +0x100 Center Background{} c{}", CLR_GOLD, CLR_BG), "Закрыть")
+    closeBtn.OnEvent("Click", (*) => sGui.Destroy())
+
+    sGui.Show("w350 h200 Center")
+    SetAcrylic(sGui.Hwnd)
 }
 
 ; ============================================================
@@ -735,7 +818,7 @@ WM_SETCURSOR(wParam, lParam, msg, hwnd) {
 }
 
 ; ============================================================
-;  Эффекты (Hover)
+;  Эффекты (Плавный Hover)
 ; ============================================================
 HoverTick(*) {
     global g_WorkCtrls, CLR_CARD, CLR_CARD_HOV, CLR_GOLD, CLR_ICON_BG, CLR_TEXT
@@ -757,22 +840,46 @@ HoverTick(*) {
         return
 
     if (lastHover >= 1 && lastHover <= g_WorkCtrls.Length) {
-        SetCardBg(g_WorkCtrls[lastHover], CLR_CARD, CLR_ICON_BG, CLR_TEXT)
+        ; ✅ Плавный переход назад
+        e := g_WorkCtrls[lastHover]
+        FadeColor(e, CLR_CARD_HOV, CLR_CARD)
+        e.iconBox.Opt("Background" CLR_ICON_BG)
     }
 
     if (newHover >= 1) {
-        SetCardBg(g_WorkCtrls[newHover], CLR_CARD_HOV, "3A2E14", CLR_GOLD)
+        ; ✅ Плавный переход вперед
+        e := g_WorkCtrls[newHover]
+        FadeColor(e, CLR_CARD, CLR_CARD_HOV)
+        e.iconBox.Opt("Background3A2E14")
     }
 
     lastHover := newHover
 }
 
-SetCardBg(e, color, iconColor, textColor) {
-    e.card.Opt("Background" color)
-    e.nameTxt.Opt("Background" color)
-    e.descTxt.Opt("Background" color)
-    e.dotTxt.Opt("Background" color)
-    e.iconBox.Opt("Background" iconColor)
+FadeColor(e, fromHex, toHex) {
+    ; Простейшая интерполяция RGB (4 шага)
+    r1 := "0x" SubStr(fromHex, 1, 2)
+    g1 := "0x" SubStr(fromHex, 3, 2)
+    b1 := "0x" SubStr(fromHex, 5, 2)
+    
+    r2 := "0x" SubStr(toHex, 1, 2)
+    g2 := "0x" SubStr(toHex, 3, 2)
+    b2 := "0x" SubStr(toHex, 5, 2)
+    
+    Loop 4 {
+        r := Round(r1 + (r2 - r1) * (A_Index / 4))
+        g := Round(g1 + (g2 - g1) * (A_Index / 4))
+        b := Round(b1 + (b2 - b1) * (A_Index / 4))
+        c := Format("{:02X}{:02X}{:02X}", r, g, b)
+        
+        try {
+            e.card.Opt("Background" c)
+            e.nameTxt.Opt("Background" c)
+            e.descTxt.Opt("Background" c)
+            e.dotTxt.Opt("Background" c)
+        }
+        Sleep(15)
+    }
 }
 
 PulseTick(*) {
@@ -927,7 +1034,7 @@ DeleteWork(work, *) {
 ;  Запуск / скрытие / отслеживание
 ; ============================================================
 LaunchWork(work, *) {
-    global StatusText, g_WatchingWindow, StateFile, CLR_GOLD, CLR_RED
+    global StatusText, g_WatchingWindow, StateFile, CLR_GOLD, CLR_RED, FONT_MAIN
 
     if !IsObject(StatusText)
         return
